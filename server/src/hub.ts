@@ -504,12 +504,32 @@ export class Hub {
     if (m) this.emit({ type: 'message', message: m });
   }
 
+  /** Bis zu welcher Zeit je Chat schon Lesebestätigungen rausgingen (nur im Speicher; nach Neustart zählt „ungelesen“) */
+  private readUpTo = new Map<string, number>();
+
   async markRead(chatId: string) {
     const chat = this.chatOrThrow(chatId);
+    const unread = chat.unread ?? 0;
     this.store.updateChat(chatId, { unread: 0 });
     this.emit({ type: 'chat', chat: this.store.getChat(chatId)! });
-    const last = this.store.listMessages(chatId, undefined, 1)[0];
-    if (last && !last.fromMe) await this.adapters.get(chat.accountId)?.markRead(chat.remoteId, last.remoteId).catch(() => {});
+    const adapter = this.adapters.get(chat.accountId);
+    if (!adapter) return;
+    if (!adapter.markReadMany) {
+      const last = this.store.listMessages(chatId, undefined, 1)[0];
+      if (last && !last.fromMe) await adapter.markRead(chat.remoteId, last.remoteId).catch(() => {});
+      return;
+    }
+    // Signal färbt beim Gegenüber nur die Nachricht blau, deren Zeitstempel bestätigt wird. Vorher ging nur die
+    // letzte raus, alle davor blieben grau. Jetzt: alle eingehenden seit der letzten Bestätigung.
+    const incoming = this.store.listMessages(chatId, undefined, 50).filter((m) => !m.fromMe && !m.deleted && !m.remoteId.startsWith('local-'));
+    const since = this.readUpTo.get(chatId);
+    const todo = since === undefined ? incoming.slice(-Math.max(1, unread)) : incoming.filter((m) => m.ts > since);
+    if (!todo.length) return;
+    this.readUpTo.set(chatId, todo[todo.length - 1].ts);
+    await adapter.markReadMany(chat.remoteId, todo.map((m) => m.remoteId)).catch((e) => {
+      console.log(`[read] Lesebestätigung fehlgeschlagen (${chatId}): ${e?.message ?? e}`);
+      if (since === undefined) this.readUpTo.delete(chatId); else this.readUpTo.set(chatId, since);
+    });
   }
 
   async fetchAttachment(chat: Chat, remoteId: string, index: number, att?: Attachment): Promise<Buffer> {
