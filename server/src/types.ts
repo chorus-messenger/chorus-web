@@ -247,6 +247,8 @@ export interface Adapter {
   edit(chatRemoteId: string, remoteId: string, text: string): Promise<void>;
   delete(chatRemoteId: string, remoteId: string, forEveryone: boolean): Promise<void>;
   markRead(chatRemoteId: string, remoteId: string): Promise<void>;
+  /** Mehrere Nachrichten auf einmal als gelesen melden (Signal: jede Nachricht braucht ihre eigene Bestätigung) */
+  markReadMany?(chatRemoteId: string, remoteIds: string[]): Promise<void>;
   loadHistory(chatRemoteId: string, beforeRemoteId?: string | null, limit?: number): Promise<void>;
   /** Lädt einen Anhang nachträglich herunter */
   fetchAttachment(chatRemoteId: string, remoteId: string, index: number, attachment?: Attachment): Promise<Buffer>;

@@ -527,6 +527,16 @@ export class SignalAdapter implements Adapter {
     if (author && author !== this.me) await this.call('sendReceipt', { recipient: author, targetTimestamp: [ts], type: 'read' });
   }
 
+  async markReadMany(_chat: string, remoteIds: string[]) {
+    // Je Absender eine Bestätigung mit allen Zeitstempeln (in Gruppen schreiben mehrere)
+    const by = new Map<string, number[]>();
+    for (const id of remoteIds) {
+      const { ts, author } = this.split(id);
+      if (author && author !== this.me && ts) by.set(author, [...(by.get(author) ?? []), ts]);
+    }
+    for (const [recipient, targetTimestamp] of by) await this.call('sendReceipt', { recipient, targetTimestamp, type: 'read' }, 20_000);
+  }
+
   async loadHistory() { /* Signal überträgt keinen alten Verlauf an gekoppelte Geräte */ }
 
   async fetchAttachment(chat: string, _remoteId: string, _index: number, att?: Attachment) {
