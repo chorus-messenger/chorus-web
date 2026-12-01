@@ -1,6 +1,6 @@
 import makeWASocket, {
   Browsers, BufferJSON, DisconnectReason, initAuthCreds, makeCacheableSignalKeyStore, downloadMediaMessage, normalizeMessageContent,
-  jidNormalizedUser, isJidGroup, proto, generateMessageIDV2, type AuthenticationState, type SignalDataTypeMap, type WAMessage, type WAMessageKey, type WASocket,
+  jidNormalizedUser, isJidGroup, proto, generateMessageIDV2, fetchLatestWaWebVersion, type WAVersion, type AuthenticationState, type SignalDataTypeMap, type WAMessage, type WAMessageKey, type WASocket,
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import type { Adapter, AdapterEvents, Attachment, Mention, NewPoll, OutgoingFile, Message, Poll, PollVote } from '../types.js';
@@ -11,6 +11,30 @@ import type { AdapterFactory } from '../hub.js';
 import { waveform, toWhatsAppVideo } from '../audio.js';
 
 const logger = pino({ level: process.env.WA_LOG_LEVEL ?? 'silent' });
+
+/**
+ * Aktuelle WhatsApp-Web-Version. Die in Baileys eingebaute veraltet; lehnt WhatsApp sie ab,
+ * kommt die Verbindung nie zustande. Darum beim Start von web.whatsapp.com holen (6 h zwischengespeichert).
+ */
+let waVersion: { v: WAVersion; at: number } | null = null;
+async function currentWaVersion(log: (m: string) => void): Promise<WAVersion | undefined> {
+  if (waVersion && Date.now() - waVersion.at < 6 * 3600_000) return waVersion.v;
+  try {
+    const r = await Promise.race([
+      fetchLatestWaWebVersion({}),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Zeitüberschreitung')), 8000)),
+    ]);
+    if (r?.isLatest && r.version) {
+      if (!waVersion || waVersion.v.join('.') !== r.version.join('.')) log('WhatsApp-Web-Version ' + r.version.join('.'));
+      waVersion = { v: r.version, at: Date.now() };
+      return r.version;
+    }
+    log('WhatsApp-Web-Version nicht ermittelt' + ((r as any)?.error ? ': ' + ((r as any).error?.message ?? (r as any).error) : ''));
+  } catch (e: any) {
+    log('WhatsApp-Web-Version nicht ermittelt: ' + (e?.message ?? e));
+  }
+  return waVersion?.v;
+}
 
 /**
  * WhatsApp über Baileys (inoffiziell, wie WhatsApp Web als „verknüpftes Gerät“).
@@ -32,6 +56,7 @@ export class WhatsAppAdapter implements Adapter {
   private lidGroups = new Set<string>();
   private waiting: ((v: string) => void) | null = null;
   private retry = 0;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
   private phone: string | null = null; // für die Kopplung per Code
 
   constructor(private config: { loginMethod?: 'qr' | 'phone' }, session: string | null, private ev: AdapterEvents) {
@@ -83,7 +108,11 @@ export class WhatsAppAdapter implements Adapter {
   async start() {
     this.stopped = false;
     this.ev.status({ state: 'connecting' });
+    if (this.watchdog) { clearTimeout(this.watchdog); this.watchdog = null; }
+    const version = await currentWaVersion((m) => this.ev.log(m));
+    if (this.stopped) return;
     const sock = makeWASocket({
+      ...(version ? { version } : {}),
       auth: this.authState(),
       logger,
       // Für die Kopplung per Code verlangt WhatsApp einen echten Plattformnamen, sonst „Gerät konnte nicht verknüpft werden“
@@ -96,9 +125,19 @@ export class WhatsAppAdapter implements Adapter {
       },
     });
     this.sock = sock;
+    // Wächter: Kommt nach 60 s weder „verbunden“ noch ein QR-Code, hängt die Verbindung (Dialog bleibt bei
+    // „Verbinde mit WhatsApp …“). Dann Socket schließen, der normale Neuversuch übernimmt.
+    let progressed = false;
+    this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      if (progressed || this.sock !== sock || this.stopped) return;
+      this.ev.log('Verbindung hängt seit 60 s, neuer Versuch');
+      sock.end(new Error('Zeitüberschreitung beim Verbinden'));
+    }, 60_000);
 
     sock.ev.on('creds.update', () => this.scheduleSave());
     sock.ev.on('connection.update', async (u) => {
+      if (u.qr || u.connection === 'open') progressed = true;
       if (u.qr && !this.auth.creds.registered) {
         if (this.config.loginMethod === 'phone') {
           // Die Nummer nur einmal abfragen. Den Code aber immer über die aktuelle Verbindung anfordern:
@@ -131,8 +170,11 @@ export class WhatsAppAdapter implements Adapter {
       }
       if (u.connection === 'close') {
         const code = (u.lastDisconnect?.error as any)?.output?.statusCode;
+        if (this.sock !== sock) return;
         this.sock = null;
+        if (this.watchdog) { clearTimeout(this.watchdog); this.watchdog = null; }
         if (this.stopped) return;
+        this.ev.log(`Verbindung getrennt (${code ?? '?'}: ${u.lastDisconnect?.error?.message ?? ''}), Versuch ${this.retry + 1}`);
         if (code === DisconnectReason.loggedOut) {
           this.auth = { creds: initAuthCreds(), keys: {} };
           this.ev.saveSession(JSON.stringify(this.auth, BufferJSON.replacer));
@@ -567,6 +609,7 @@ export class WhatsAppAdapter implements Adapter {
 
   async stop() {
     this.stopped = true;
+    if (this.watchdog) { clearTimeout(this.watchdog); this.watchdog = null; }
     if (this.waiting) { this.waiting(''); this.waiting = null; }
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; this.ev.saveSession(JSON.stringify(this.auth, BufferJSON.replacer)); }
     this.sock?.end(undefined);
