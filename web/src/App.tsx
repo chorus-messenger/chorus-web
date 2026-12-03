@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { syncPush } from './push';
 import { setPlanned, usePlanned } from './plannedState';
 import { Gallery } from './components/Gallery';
-import { api, connectEvents, type Account, type Chat, type HubEvent, type Message, type Network, type ServerState } from './api';
+import { api, connectEvents, type Account, type Chat, type HubEvent, type Message, type ServerState } from './api';
 import { keyStore, lastProfile } from './keys';
 import { Lock } from './components/Lock';
 import { ChatList } from './components/ChatList';
@@ -41,7 +41,11 @@ function keepSame<T extends { id: string }>(cur: T[] | undefined, next: T[]): T[
 }
 const keepChats = (cur: Map<string, Chat>, cs: Chat[]) => new Map(keepSame([...cur.values()], cs).map((c) => [c.id, c]));
 
-export type Filter = { nets: Network[]; unread: boolean; archived: boolean };
+export type Filter = { accs: string[]; unread: boolean; archived: boolean };
+const readFilter = (k: string): Filter => {
+  try { const f = JSON.parse(localStorage.getItem(k) ?? ''); return { accs: Array.isArray(f.accs) ? f.accs : [], unread: !!f.unread, archived: false }; } catch { /* ignore */ }
+  return { accs: [], unread: false, archived: false };
+};
 export type Panel = null | 'settings' | 'add' | 'new';
 
 export default function App() {
@@ -110,16 +114,20 @@ export default function App() {
 
 function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState; live: boolean; snap: Snapshot | null; onLocked: () => void; onRefresh: () => void }) {
   const [accounts, setAccounts] = useState<Account[]>(() => snap?.accounts ?? []);
+  // Kontenliste vom Server erhalten (nicht nur aus dem Gerätespeicher oder einzelnen Live-Ereignissen)
+  const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [chats, setChats] = useState<Map<string, Chat>>(() => new Map((snap?.chats ?? []).map((c) => [c.id, c])));
   const [messages, setMessages] = useState<Map<string, Message[]>>(() => new Map(snap?.messages ?? []));
   // Aus dem Gerätespeicher übernommene Nachrichtenlisten: beim ersten Abruf durch die frischen ersetzen
   const fromSnap = useRef(new Set((snap?.messages ?? []).map(([id]) => id)));
   const [active, setActive] = useState<string | null>(() => decodeURIComponent(location.hash.match(/chat=([^&]+)/)?.[1] ?? '') || null);
-  const [filter, setFilterRaw] = useState<Filter>(() => {
-    try { const f = JSON.parse(localStorage.getItem('inbox:filter') ?? ''); if (Array.isArray(f.nets)) return { nets: f.nets, unread: !!f.unread, archived: false }; } catch { /* ignore */ }
-    return { nets: [], unread: false, archived: false };
-  });
-  const setFilter = useCallback((f: Filter) => { setFilterRaw(f); localStorage.setItem('inbox:filter', JSON.stringify({ nets: f.nets, unread: f.unread })); }, []);
+  // Konten gehören zu einem Profil: Filter je Profil merken
+  const filterKey = server.profile?.id ? `inbox:filter:${server.profile.id}` : 'inbox:filter';
+  const [filter, setFilterRaw] = useState<Filter>(() => readFilter(filterKey));
+  // Profil wechselt ohne Neuaufbau (z. B. in einem anderen Tab): dessen Filter laden, erst nach dessen Kontenliste bereinigen
+  const [filterOf, setFilterOf] = useState(filterKey);
+  if (filterOf !== filterKey) { setFilterOf(filterKey); setFilterRaw(readFilter(filterKey)); setAccountsLoaded(false); }
+  const setFilter = useCallback((f: Filter) => { setFilterRaw(f); localStorage.setItem(filterKey, JSON.stringify({ accs: f.accs, unread: f.unread })); }, [filterKey]);
   const [panel, setPanel] = useState<Panel>(null);
   const [online, setOnline] = useState(true);
   // Kurze Unterbrechungen (App im Hintergrund, Netzwechsel) nicht melden, nur wenn es länger nicht klappt
@@ -135,7 +143,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   useEffect(() => {
     if (!live) return;
     api.planned().then(setPlanned).catch(() => {});
-    api.accounts().then((a) => { setAccounts(a); if (!a.some((x) => x.network !== 'notes')) setPanel('add'); });
+    api.accounts().then((a) => { setAccounts(a); setAccountsLoaded(true); if (!a.some((x) => x.network !== 'notes')) setPanel('add'); });
     api.chats().then(async (cs) => {
       setChats(new Map(cs.map((c) => [c.id, c])));
       // Die obersten Chats schon vorladen, damit sie beim Antippen sofort da sind
@@ -407,7 +415,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const refreshRef = useRef<() => void>(() => {});
   refreshRef.current = () => {
     api.chats().then((cs) => setChats((cur) => keepChats(cur, cs))).catch(() => {});
-    api.accounts().then(setAccounts).catch(() => {});
+    api.accounts().then((a) => { setAccounts(a); setAccountsLoaded(true); }).catch(() => {});
     loaded.current.clear(); // andere Chats beim Öffnen neu holen
     const id = activeRef.current;
     if (id) {
@@ -423,6 +431,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const reload = useCallback(async () => {
     const [as, cs] = await Promise.all([api.accounts(), api.sync().catch(() => api.chats())]);
     setAccounts(as);
+    setAccountsLoaded(true);
     setChats((cur) => keepChats(cur, cs));
     if (activeRef.current) { const id = activeRef.current; api.messages(id).then((ms) => setMessages((m) => new Map(m).set(id, keepSame(m.get(id), ms)))).catch(() => {}); }
   }, []);
@@ -471,6 +480,8 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const account = chat ? accounts.find((a) => a.id === chat.accountId) : undefined;
   // „Notizen an mich“ ist intern ein eigenes Konto: in Listen, Filtern und Einstellungen nicht als Messenger zeigen
   const nets = useMemo(() => accounts.filter((a) => a.network !== 'notes'), [accounts]);
+  // Gelöschte Konten nicht mehr filtern; erst prüfen, wenn die Kontenliste vom Server da ist
+  useEffect(() => { const ids = new Set(nets.map((a) => a.id)); if (accountsLoaded && filter.accs.some((id) => !ids.has(id))) setFilter({ ...filter, accs: filter.accs.filter((id) => ids.has(id)) }); }, [accountsLoaded, nets, filter, setFilter]);
   const problems = nets.filter((a) => a.status.state !== 'connected' && a.status.state !== 'connecting');
 
   const playing = !!usePlayer().track;
