@@ -1,31 +1,32 @@
 import type { Account, Chat } from '../api';
 import type { Filter } from '../App';
-import { NETWORKS, initials, hue } from '../util';
+import { NETWORKS, accountTitle, byNetwork, initials, hue } from '../util';
 import { Icon } from './Icon';
 import { T } from '../i18n';
 
-/** Schmale Leiste links (nur Desktop): Filter nach Messenger, Einstellungen */
+/** Schmale Leiste links (nur Desktop): Filter nach Konto, Einstellungen */
 export function Rail({ filter, setFilter, accounts, chats, onSettings }: {
   filter: Filter; setFilter: (f: Filter) => void; accounts: Account[]; chats: Chat[]; onSettings: () => void;
 }) {
-  const nets = [...new Set(accounts.map((a) => a.network))];
-  const unread = (f: 'all' | Chat['network']) => chats.filter((c) => !c.muted && !c.archived && (f === 'all' || c.network === f)).reduce((n, c) => n + c.unread, 0);
-  const only = (n: Chat['network'] | null) => setFilter({ ...filter, archived: false, nets: n ? [n] : [] });
-  const isAll = !filter.nets.length;
+  const unread = (id: string) => chats.filter((c) => !c.muted && !c.archived && (id === 'all' || c.accountId === id)).reduce((n, c) => n + c.unread, 0);
+  const isAll = !filter.accs.length, all = unread('all');
+  // Zahl der Ungelesenen gehört zum zugänglichen Namen, das Abzeichen allein liest der Screenreader nicht vor; ohne Zahl reicht der Tooltip
+  const label = (t: string, n: number) => n > 0 ? `${t}, ${n} ${T('Ungelesen')}` : undefined;
   return (
     <nav className="rail" aria-label={T('Messenger')}>
-      <button className={`rail-btn ${isAll ? 'on' : ''}`} onClick={() => only(null)} title={T('Alle Chats')}>
+      <button className={`rail-btn ${isAll ? 'on' : ''}`} onClick={() => setFilter({ ...filter, archived: false, accs: [] })} title={T('Alle Chats')} aria-label={label(T('Alle Chats'), all)} aria-pressed={isAll}>
         <Icon name="inbox" />
-        {unread('all') > 0 && <span className="rail-badge">{unread('all') > 99 ? '99+' : unread('all')}</span>}
+        {all > 0 && <span className="rail-badge">{all > 99 ? '99+' : all}</span>}
       </button>
-      {nets.map((n) => {
-        const a = accounts.find((x) => x.network === n)!;
-        const bad = a.status.state !== 'connected' && a.status.state !== 'connecting';
+      {byNetwork(accounts).map((a) => {
+        const n = a.network, on = filter.accs.includes(a.id);
+        const bad = a.status.state !== 'connected' && a.status.state !== 'connecting', count = bad ? 0 : unread(a.id);
+        const title = bad ? `${accountTitle(a, accounts)} (${T('Verbindung prüfen')})` : accountTitle(a, accounts);
         return (
-          <button key={n} className={`rail-btn net ${filter.nets.includes(n) ? 'on' : ''}`} onClick={() => setFilter({ ...filter, archived: false, nets: filter.nets.includes(n) ? filter.nets.filter((x) => x !== n) : [...filter.nets, n] })} title={NETWORKS[n].name}>
-            <span className="net-chip" style={{ background: NETWORKS[n].color }}>{NETWORKS[n].short}</span>
-            {bad && <span className="rail-warn" title={T('Verbindung prüfen')}>!</span>}
-            {!bad && unread(n) > 0 && <span className="rail-badge">{unread(n)}</span>}
+          <button key={a.id} className={`rail-btn net ${on ? 'on' : ''}`} style={{ '--net': NETWORKS[n].color } as React.CSSProperties} onClick={() => setFilter({ ...filter, archived: false, accs: on ? filter.accs.filter((x) => x !== a.id) : [...filter.accs, a.id] })} title={title} aria-label={label(title, count)} aria-pressed={on}>
+            <span className="net-chip" style={{ background: NETWORKS[n].color }} aria-hidden="true">{NETWORKS[n].short}</span>
+            {bad && <span className="rail-warn" title={T('Verbindung prüfen')} aria-hidden="true">!</span>}
+            {count > 0 && <span className="rail-badge">{count}</span>}
           </button>
         );
       })}

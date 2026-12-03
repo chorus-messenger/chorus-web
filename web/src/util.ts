@@ -1,4 +1,4 @@
-import type { Network } from './api';
+import type { Account, Network } from './api';
 import { T, locale } from './i18n';
 
 export const NETWORKS: Record<Network, { name: string; short: string; color: string }> = {
@@ -9,6 +9,21 @@ export const NETWORKS: Record<Network, { name: string; short: string; color: str
   demo: { name: 'Demo', short: 'D', color: 'var(--net-demo)' },
   notes: { name: T('Notizen'), short: '✎', color: 'var(--net-notes)' },
 };
+
+/** Anzeigename eines Kontos: eigener Name (E-Mail: Adresse) und/oder eigene Nummer bzw. @Benutzername.
+ *  Ohne beides (z. B. nicht verbunden) mehrere Konten eines Messengers durchnummerieren: „WhatsApp 2“ */
+export function accountName(a: Account, all?: Account[]): string {
+  const net = NETWORKS[a.network].name;
+  const own = a.label && a.label !== net && a.label.toLowerCase() !== a.network ? a.label : '';
+  const self = a.status.self && a.status.self !== own ? a.status.self : '';
+  if (own || self) return own && self ? `${own} (${self})` : own || self;
+  const same = all?.filter((x) => x.network === a.network) ?? [];
+  return same.length > 1 ? `${net} ${same.findIndex((x) => x.id === a.id) + 1}` : net;
+}
+/** Tooltip: Messenger und Konto, z. B. „E-Mail · max@example.de“ (Messenger nicht doppelt, wenn der Name damit beginnt) */
+export const accountTitle = (a: Account, all?: Account[]) => { const n = accountName(a, all), net = NETWORKS[a.network].name; return n.startsWith(net) ? n : `${net} · ${n}`; };
+/** Konten desselben Messengers nebeneinander, sonst Reihenfolge wie vom Server */
+export const byNetwork = (list: Account[]) => [...new Set(list.map((a) => a.network))].flatMap((n) => list.filter((a) => a.network === n));
 
 const dayFmt = new Intl.DateTimeFormat(locale, { weekday: 'short' });
 const dateFmt = new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: '2-digit' });
