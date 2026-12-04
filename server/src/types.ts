@@ -263,6 +263,16 @@ export interface Adapter {
   members?(chatRemoteId: string): Promise<{ id: string; name: string }[]>;
   /** Chatliste neu vom Messenger holen */
   resync?(): Promise<void>;
-  /** Neuen Einzelchat über Telefonnummer (internationales Format, nur Ziffern mit +) */
-  resolvePhone?(phone: string): Promise<{ remoteId: string; title: string }>;
+  /** Neuen Einzelchat beginnen (Telefonnummer, @Benutzername oder E-Mail-Adresse). Fehler mit statusCode: 400 falsche Art, 422 nicht registriert/gefunden, 429 Pause */
+  /** Achtung: Ein Fehler mit statusCode 4xx/5xx wird samt message an den Client gereicht. Adapter dürfen deshalb keine Empfängerdaten (Nummer, Adresse) in solche Meldungen schreiben. */
+  startDirect?(r: Recipient, opts?: { subject?: string }): Promise<DirectTarget>;
+  /** E-Mail: Betreff eines Chats ändern, solange noch keine Mail gesendet wurde (sonst statusCode 409; 409 auch, wenn der Betreff schon einem anderen Chat desselben Gegenübers gehört).
+   *  Die remoteId bleibt gleich; Mails zum neuen Betreff ordnet der Adapter weiter diesem Chat zu. */
+  retitle?(chatRemoteId: string, subject: string): Promise<DirectTarget>;
 }
+
+export type RecipientKind = 'phone' | 'email' | 'username';
+/** phone: +Ziffern, email: kleingeschrieben, username: ohne „@“ */
+export interface Recipient { kind: RecipientKind; value: string }
+/** Ergebnis von startDirect/retitle: der Chat beim Messenger (peer nur bei E-Mail) */
+export interface DirectTarget { remoteId: string; title: string; peer?: { id: string; name: string } }

@@ -19,6 +19,7 @@ import { usePlayer } from './player';
 import { Rail, Avatar } from './components/Rail';
 import { previewOf } from './components/Message';
 import { T } from './i18n';
+import { isTouch } from './util';
 import { clearSnapshot, readSnapshot, writeSnapshot, type Snapshot } from './snapshot';
 import { setTyping } from './effects';
 import { setBroadcast } from './broadcastState';
@@ -40,7 +41,6 @@ function keepSame<T extends { id: string }>(cur: T[] | undefined, next: T[]): T[
   return same ? cur : out;
 }
 const keepChats = (cur: Map<string, Chat>, cs: Chat[]) => new Map(keepSame([...cur.values()], cs).map((c) => [c.id, c]));
-
 export type Filter = { accs: string[]; unread: boolean; archived: boolean };
 const readFilter = (k: string): Filter => {
   try { const f = JSON.parse(localStorage.getItem(k) ?? ''); return { accs: Array.isArray(f.accs) ? f.accs : [], unread: !!f.unread, archived: false }; } catch { /* ignore */ }
@@ -290,6 +290,17 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const unreadRef = useRef(0);
+  // Betreff einer noch leeren E-Mail ändern: Die Chat-ID bleibt gleich, nur der Titel ändert sich (auch per chat-Ereignis)
+  const renameSubject = useCallback(async (chatId: string, subject: string) => {
+    const c = await api.setSubject(chatId, subject);
+    // Nur den Titel in den aktuellen Chat mergen: eine späte Antwort darf neueren Zustand nicht überschreiben
+    setChats((cs) => { const cur = cs.get(chatId); return cur ? new Map(cs).set(chatId, { ...cur, title: c.title, netTitle: c.netTitle }) : cs; });
+    // Nach Enter ins Eingabefeld, nicht auf Touch-Geräten (Tastatur) und nie aus einem offenen Dialog heraus
+    if (!isTouch() && !document.querySelector('[aria-modal="true"]') && document.activeElement?.closest('.subject-field')) {
+      document.querySelector<HTMLTextAreaElement>('.composer-wrap textarea:not(:disabled)')?.focus();
+    }
+    return c.netTitle ?? c.title;
+  }, []);
   const openChat = useCallback((id: string | null) => {
     const go = () => {
       if (id) { if (location.hash !== '#chat=' + encodeURIComponent(id)) location.hash = 'chat=' + encodeURIComponent(id); }
@@ -504,7 +515,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
             onGallery={() => setGallery({ ids: linkedIds, title: chat.title })} onOpenMessage={openAt}
             onRemove={() => { const id = chat.id; openChat(null); void removeChats([id]).then((err) => { if (err) alert(err); }); }}
             onPatchChat={async (p) => { const c = await api.patchChat(chat.id, p); setChats((cs) => new Map(cs).set(c.id, c)); }}
-            onChat={(c) => setChats((cs) => new Map(cs).set(c.id, c))} />
+            onChat={(c) => setChats((cs) => new Map(cs).set(c.id, c))} onSubject={renameSubject} />
         ) : (
           <div className="empty-chat">
             <img src="/icon.svg?v=4" width={72} alt="" />

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { seal, open } from './crypto.js';
 import { fixKind } from './kinds.js';
 import type { Account, Chat, Message, Network, AccountStatus, Reaction, Attachment, ContactInfo, Poll } from './types.js';
+import { defaultCountry } from './recipient.js';
 
 /** Verschlüsselte Datenbank (SQLCipher) + verschlüsselte Dateiablage */
 export class Store {
@@ -92,6 +93,7 @@ export class Store {
     // Lesebestätigungen/Bearbeitungen ohne bekannten Chat suchen die Nachricht über remote_id (sonst jedes Mal die ganze Tabelle);
     // Galerie und Suche über alle Chats laufen neueste zuerst über ts
     this.db.exec('CREATE INDEX IF NOT EXISTS messages_remote ON messages(remote_id)');
+    this.db.exec('CREATE INDEX IF NOT EXISTS chats_link ON chats(link) WHERE link IS NOT NULL');
     this.db.exec('CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts)');
     // Kontakte aus CardDAV (Nextcloud): Schlüssel = Telefonnummer (nur Ziffern mit Ländervorwahl) oder E-Mail klein
     this.db.exec('CREATE TABLE IF NOT EXISTS contacts (key TEXT PRIMARY KEY, name TEXT NOT NULL, photo TEXT)');
@@ -218,6 +220,11 @@ export class Store {
     if (c?.avatar_file_id) this.deleteFile(c.avatar_file_id);
     if (c?.custom_avatar) this.deleteFile(c.custom_avatar);
     this.q('DELETE FROM chats WHERE id=?').run(id);
+  }
+  /** Direktchats eines Kontos (nur was man zum Abgleichen braucht), ohne die Chatliste aller Konten zu laden */
+  directChatsOf(accountId: string): { id: string; remoteId: string; info: Chat['info'] }[] {
+    return (this.q("SELECT id, remote_id, info FROM chats WHERE account_id=? AND kind='direct'").all(accountId) as { id: string; remote_id: string; info: string | null }[])
+      .map((r) => ({ id: r.id, remoteId: r.remote_id, info: r.info ? JSON.parse(r.info) : null }));
   }
   getChat(id: string): Chat | null {
     const r = this.q('SELECT c.*, a.network FROM chats c JOIN accounts a ON a.id=c.account_id WHERE c.id=?').get(id);
@@ -587,7 +594,7 @@ export function phoneKey(raw: string): string | null {
   d = d.replace(/\D/g, '');
   if (!plus) {
     if (d.startsWith('00')) d = d.slice(2);
-    else if (d.startsWith('0')) d = (process.env.CHORUS_COUNTRY || '49') + d.slice(1);
+    else if (d.startsWith('0')) d = defaultCountry() + d.slice(1);
     else if (d.length < 10) return null; // Ortsnummer ohne Vorwahl
   }
   return d.length >= 7 && d.length <= 15 ? d : null;

@@ -211,7 +211,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
             <button className={`icon-btn ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label="Filter" aria-pressed={showFilters}><Icon name="filter" /></button>
             <button className="icon-btn" onClick={() => setSel(new Set())} title={T('Auswählen')} aria-label={T('Auswählen')}><Icon name="select" /></button>
             {!filter.archived && archivedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, archived: true })} title={T('Archiv ({0})', archivedCount)} aria-label={T('Archiv')}><Icon name="archive" /></button>}
-            <button className={`btn small primary new-btn ${newCompact ? 'compact' : ''}`} onClick={onNew} title={T('Neue Nachricht')} aria-label={T('Neue Nachricht')}><Icon name="edit" size={16} /><span className="new-btn-label">{T('Neue Nachricht')}</span></button>
+            <button data-opener="new-chat" className={`btn small primary new-btn ${newCompact ? 'compact' : ''}`} onClick={onNew} title={T('Neue Nachricht')} aria-label={T('Neue Nachricht')}><Icon name="edit" size={16} /><span className="new-btn-label">{T('Neue Nachricht')}</span></button>
             <button className="icon-btn mobile-only" onClick={onSettings} title={T('Einstellungen')} aria-label={T('Einstellungen')}><Icon name="settings" /></button>
           </div>}
         </header>
@@ -294,7 +294,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
-      {accounts.length > 0 && !sel && <button className="fab mobile-only" onClick={onNew} aria-label={T('Neue Nachricht')}><Icon name="edit" /></button>}
+      {accounts.length > 0 && !sel && <button data-opener="new-chat" className="fab mobile-only" onClick={onNew} aria-label={T('Neue Nachricht')}><Icon name="edit" /></button>}
     </section>
   );
 }

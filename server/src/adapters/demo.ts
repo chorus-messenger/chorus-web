@@ -1,5 +1,7 @@
 import { crc32 } from 'node:zlib';
-import type { Adapter, AdapterEvents, NewPoll, OutgoingFile } from '../types.js';
+import type { Adapter, AdapterEvents, DirectTarget, NewPoll, OutgoingFile, Recipient } from '../types.js';
+import { cleanSubject } from '../recipient.js';
+import { normSubject } from '../mailtext.js';
 import type { AdapterFactory } from '../hub.js';
 import { deflateSync } from 'node:zlib';
 
@@ -13,6 +15,8 @@ function demoPng(w: number, h: number, rgb: [number, number, number]): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk('IEND', Buffer.alloc(0))]);
 }
 
+const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+
 /** Demo-Messenger zum Ausprobieren der Oberfläche ohne echtes Konto (nur mit DEMO=1) */
 export class DemoAdapter implements Adapter {
   readonly network = 'demo' as const;
@@ -20,7 +24,46 @@ export class DemoAdapter implements Adapter {
   /** Neue Nachrichten brauchen IDs, die auch nach einem Neustart frei sind (die Startnachrichten zählen ab 1000) */
   private uid() { return `d${Date.now().toString(36)}${(this.n++).toString(36)}`; }
   private timers: NodeJS.Timeout[] = [];
+  /** Neu begonnene Chats (name fürs Antworten, sent = es wurde schon etwas gesendet) */
+  private fresh = new Map<string, { name: string; peer?: string; subj?: string; sent: boolean }>();
   constructor(private ev: AdapterEvents) {}
+
+  /** Neuen Chat für jede Empfängerart anlegen, damit sich der Ablauf ohne echte Konten vorführen lässt */
+  async startDirect(r: Recipient, opts?: { subject?: string }): Promise<DirectTarget> {
+    if (r.kind === 'email') {
+      const subj = normSubject(cleanSubject(opts?.subject));
+      if (!subj) throw Object.assign(new Error('Bitte einen Betreff eingeben.'), { statusCode: 400 });
+      const name = r.value.split('@')[0];
+      // Gleicher Betreff beim selben Gegenüber: derselbe Chat. Ist die ID von einem umbenannten Chat belegt, eine eindeutige wählen
+      const same = this.sameSubject(r.value, subj);
+      if (same) return { remoteId: same[0], title: same[1].subj ?? subj, peer: { id: r.value, name: same[1].name } };
+      const base = `mail-${slug(r.value)}-${slug(subj)}`;
+      let n = 1;
+      let remoteId = base;
+      while (this.fresh.has(remoteId)) remoteId = `${base}-${++n}`;
+      this.fresh.set(remoteId, { name, peer: r.value, subj, sent: false });
+      return { remoteId, title: subj, peer: { id: r.value, name } };
+    }
+    const title = r.kind === 'username' ? '@' + r.value : r.value;
+    const remoteId = `${r.kind === 'username' ? 'u' : 'tel'}-${slug(r.value)}`;
+    this.fresh.set(remoteId, { name: title, sent: false });
+    return { remoteId, title };
+  }
+  /** Mail-Chat desselben Gegenübers mit gleichem Betreff, auch nach dem Senden (Groß-/Kleinschreibung egal) */
+  private sameSubject(peer: string, subj: string, except?: string): [string, { name: string; peer?: string; subj?: string; sent: boolean }] | undefined {
+    return [...this.fresh.entries()].find(([id, f]) => id !== except && f.peer === peer && f.subj?.toLowerCase() === subj.toLowerCase());
+  }
+  /** Betreff eines neuen, noch leeren E-Mail-Chats ändern; die remoteId bleibt gleich */
+  async retitle(chat: string, subject: string): Promise<DirectTarget> {
+    const f = this.fresh.get(chat);
+    if (!f?.peer) throw Object.assign(new Error('Chat nicht gefunden'), { statusCode: 404 });
+    if (f.sent) throw Object.assign(new Error('Der Betreff lässt sich nach dem ersten Senden nicht mehr ändern.'), { statusCode: 409 });
+    const subj = normSubject(cleanSubject(subject));
+    if (!subj) throw Object.assign(new Error('Bitte einen Betreff eingeben.'), { statusCode: 400 });
+    if (this.sameSubject(f.peer, subj, chat)) throw Object.assign(new Error('Zu diesem Betreff gibt es mit diesem Kontakt schon einen Chat.'), { statusCode: 409 });
+    f.subj = subj;
+    return { remoteId: chat, title: subj, peer: { id: f.peer, name: f.name } };
+  }
 
   async start() {
     this.ev.status({ state: 'connected', self: '+49 170 0000000' });
@@ -91,13 +134,14 @@ export class DemoAdapter implements Adapter {
     this.timers.push(setTimeout(() => this.ev.typing(chat, true), 300));
     this.timers.push(setTimeout(() => {
       this.ev.message({
-        chatRemoteId: chat, remoteId: this.uid(), senderId: chat, senderName: chat === 'anna' ? 'Anna' : chat === 'tom' ? 'Tom' : chat === 'emma' ? 'Emma' : chat === 'bram' ? 'Bram' : 'Lena',
+        chatRemoteId: chat, remoteId: this.uid(), senderId: chat, senderName: this.fresh.get(chat)?.name ?? (chat === 'anna' ? 'Anna' : chat === 'tom' ? 'Tom' : chat === 'emma' ? 'Emma' : chat === 'bram' ? 'Bram' : 'Lena'),
         fromMe: false, ts: Date.now(), text, edited: false, deleted: false, attachments: [], status: 'received',
       });
     }, 3000));
   }
   async sendText(chat: string, text: string) {
     const id = this.uid();
+    const f = this.fresh.get(chat); if (f) f.sent = true;
     this.reply(chat, chat === 'bram' ? 'Hoi! Alles goed hier, en met jou?' : chat === 'emma' ? (text.includes('?') ? 'Good question, let me check 🤔' : 'Sounds great, see you soon!') : text.includes('?') ? 'Gute Frage, ich schau nach 🤔' : 'Alles klar 👍');
     return id;
   }

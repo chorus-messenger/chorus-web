@@ -2,7 +2,7 @@ import { haptic } from '../haptics';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api, ApiError, type Chat, type Message } from '../api';
-import { duration } from '../util';
+import { duration, isTouch } from '../util';
 import { Icon } from './Icon';
 import { EmojiPicker } from './EmojiPicker';
 import { ImageEditor } from './ImageEditor';
@@ -19,7 +19,6 @@ import { useAi } from '../aiState';
 import { WhenPicker, whenLabel } from './WhenPicker';
 import { T, lang, locale } from '../i18n';
 
-const isTouch = () => matchMedia('(pointer: coarse)').matches;
 
 // Gruppenmitglieder für @-Erwähnungen, einmal pro Chat und App-Start geladen
 const memberCache = new Map<string, Promise<{ id: string; name: string }[]>>();
@@ -39,8 +38,8 @@ function mentionQuery(text: string, caret: number): { at: number; q: string } | 
 // und die Fenster landen eingesperrt in bzw. unter der Leiste.
 const toBody = (n: ReactNode) => createPortal(n, document.body);
 
-export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, onResize, disabled, replyTo, editing, inject, onAi, aiOpen, onCancel, onSent, onError, onInfo, onEmpty }: {
-  chat: Chat; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
+export function Composer({ chat, via, onPickLang, draftId, serverDraft, placeholder, onResize, disabled, locked, onRecording, replyTo, editing, inject, onAi, aiOpen, onCancel, onSent, onError, onInfo, onEmpty }: {
+  chat: Chat; via?: { label: string; color: string; onOpen: () => void }; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; /** Kurz gesperrt (z. B. Betreff wird gespeichert): Senden ist blockiert, ohne dass es nach fehlender Verbindung aussieht */ locked?: boolean; onRecording?: (on: boolean) => void; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
   onCancel: () => void; onSent: () => void; onError: (t: string) => void;
 }) {
   const draftKey = `inbox:draft:${draftId ?? chat.id}`;
@@ -135,6 +134,13 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
     onResize?.();
   }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!isTouch()) ta.current?.focus(); }, [chat.id]);
+  const recording = !!rec;
+  useEffect(() => { onRecording?.(recording); }, [recording]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Betreff wird gespeichert: offene Auswahlfenster schließen, damit darüber nichts gesendet wird
+  useEffect(() => { if (locked) { setGifPick(false); setPollOpen(false); setWhen(false); } }, [locked]);
+  // Betreff ungespeichert oder wird gespeichert: nichts senden und Planen/Auswahlfenster nicht öffnen, dafür einen Hinweis zeigen
+  const isLocked = () => { if (locked) onInfo?.(T('Bitte erst den Betreff speichern.')); return !!locked; };
+  const openWhen = () => { if (!isLocked()) setWhen(true); };
 
   // Einfügen von Bildern und Dateien per Drag & Drop
   useEffect(() => {
@@ -177,6 +183,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
   const keepKeyboard = (e: React.SyntheticEvent) => { if (document.activeElement === ta.current) e.preventDefault(); };
   const send = async () => {
     const t = text.trim();
+    if (isLocked()) return;
     if (disabled) return onError(T('Messenger ist gerade nicht verbunden.'));
     if (editing) {
       if (!t) return;
@@ -224,7 +231,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
   const schedule = async (at: number) => {
     const t = text.trim();
     setWhen(false);
-    if (!t) return;
+    if (!t || isLocked()) return;
     try {
       await api.plan({ kind: 'send', chatId: chat.id, at, text: t, replyTo: replyTo?.remoteId ?? null, translate: canTr && !noTr });
       setText(''); setNoTr(false); onSent();
@@ -232,13 +239,13 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
     } catch (e: any) { onError(e.message); }
   };
   const sendPress = useRef<number | null>(null);
-  const pressStart = () => { if (editing) return; sendPress.current = window.setTimeout(() => { sendPress.current = -1; haptic(); setWhen(true); }, 500); };
+  const pressStart = () => { if (editing) return; sendPress.current = window.setTimeout(() => { sendPress.current = -1; haptic(); openWhen(); }, 500); };
   const pressEnd = () => { if (sendPress.current && sendPress.current > 0) clearTimeout(sendPress.current); };
 
   /** Text in der eigenen ElevenLabs-Stimme als Sprachnachricht senden */
   const sendAsVoice = async () => {
     const t = text.trim();
-    if (!t || speaking) return;
+    if (!t || speaking || isLocked()) return;
     if (disabled) return onError(T('Messenger ist gerade nicht verbunden.'));
     setSpeaking(true);
     try { await api.ai.voice(chat.id, t, replyTo?.remoteId); setText(''); onSent(); }
@@ -257,7 +264,9 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
   };
 
   const startRec = async () => {
+    if (isLocked()) return;
     if (disabled) return onError(T('Messenger ist gerade nicht verbunden.'));
+    onRecording?.(true); // schon vor der Mikrofonfreigabe melden, damit der Betreff in Ruhe bleibt
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
       // Safari/iPhone: AAC (audio/mp4) mit Apples eigenem Encoder. Safaris WebM/Opus-Aufnahme klang rauschig, auch in Chorus selbst.
@@ -289,6 +298,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
       recorder.current = r;
       setRec({ start, secs: 0 });
     } catch {
+      onRecording?.(false);
       onError(T('Kein Zugriff aufs Mikrofon. Bitte im Browser erlauben (nur über HTTPS möglich).'));
     }
   };
@@ -315,6 +325,12 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
     <footer className="composer-wrap">
       {when && toBody(<WhenPicker title={T('Später senden')} confirm={T('Planen')} hint={T('„{0}{1}“ wird automatisch gesendet{2}.', text.trim().slice(0, 80), text.trim().length > 80 ? '…' : '', canTr && !noTr ? T(', übersetzt auf {0}', tr!.langName) : '')}
         onPick={schedule} onClose={() => setWhen(false)} />)}
+      {via && !editing && !rec && (
+        <button type="button" className="via-chip" aria-haspopup="dialog" onClick={via.onOpen}>
+          <span className="dot" style={{ background: via.color }} aria-hidden="true" />
+          <span>{T('Über {0}', via.label)}<span className="sr-only">{T(' – Absender ändern')}</span></span>
+        </button>
+      )}
       {canTr && !editing && (
         <div className="tr-chip">
           <Icon name="globe" size={15} />
@@ -384,12 +400,14 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
           {!editing && storage?.immich.enabled && <button onClick={() => { setAttMenu(false); setImPick(true); }}><Icon name="photos" size={18} />{T('Aus Immich')}</button>}
           {!editing && storage?.nextcloud.enabled && <button onClick={() => { setAttMenu(false); setNcPick(true); }}><Icon name="folder" size={18} />{T('Aus Nextcloud')}</button>}
           <button onClick={() => { setAttMenu(false); setEmoji(true); }}><Icon name="smile" size={18} />Emoji</button>
-          {!editing && <button onClick={() => { setAttMenu(false); setEmoji(false); setGifPick(true); }}><span className="gif-badge menu-gif">GIF</span>{T('GIF senden')}</button>}
-          {!editing && canPoll(chat) && <button onClick={() => { setAttMenu(false); setPollOpen(true); }}><Icon name="poll" size={18} />{T('Umfrage')}</button>}
+          {!editing && <button onClick={() => { setAttMenu(false); setEmoji(false); if (!isLocked()) setGifPick(true); }}><span className="gif-badge menu-gif">GIF</span>{T('GIF senden')}</button>}
+          {!editing && canPoll(chat) && <button onClick={() => { setAttMenu(false); if (!isLocked()) setPollOpen(true); }}><Icon name="poll" size={18} />{T('Umfrage')}</button>}
         </div>
       </>}
       {gifPick && toBody(<GifPicker onClose={() => setGifPick(false)} onPick={(g) => {
-        setGifPick(false); onSent();
+        setGifPick(false);
+        if (isLocked()) return;
+        onSent();
         api.sendGif(chat.id, g.id, replyTo?.remoteId).catch((e: any) => onError(e.message));
       }} />)}
       {pollOpen && toBody(<PollSheet chat={chat} onClose={() => setPollOpen(false)} onError={onError} />)}
@@ -411,19 +429,19 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
             onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); setFiles((f) => [...f, ...fs]); } }} />
           <input ref={fileIn} type="file" multiple hidden onChange={(e) => { const add = [...(e.target.files ?? [])]; setFiles((f) => [...f, ...add]); e.target.value = ""; }} />
           {ai?.features.voice && !editing && !files.length && text.trim() && (
-            <button className="icon-btn tool speak-btn" onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={sendAsVoice} disabled={speaking} title={T('Als Sprachnachricht in deiner Stimme senden')} aria-label={T('Als Sprachnachricht senden')}>
+            <button className="icon-btn tool speak-btn" onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={sendAsVoice} disabled={speaking} aria-disabled={locked || undefined} title={T('Als Sprachnachricht in deiner Stimme senden')} aria-label={T('Als Sprachnachricht senden')}>
               {speaking ? <span className="spinner" /> : <Icon name="speak" />}
             </button>
           )}
           {hasContent || editing ? (
             <>
-            {!editing && !files.length && <button className="icon-btn tool" onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={() => setWhen(true)} title={T('Später senden')} aria-label={T('Später senden')}><Icon name="clock" /></button>}
+            {!editing && !files.length && <button className="icon-btn tool" onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={openWhen} aria-disabled={locked || undefined} title={T('Später senden')} aria-label={T('Später senden')}><Icon name="clock" /></button>}
             <button className="send-btn" onPointerDown={(e) => { keepKeyboard(e); if (!files.length) pressStart(); }} onPointerUp={pressEnd} onPointerLeave={pressEnd} onMouseDown={keepKeyboard}
-              onContextMenu={(e) => { if (!editing && !files.length) { e.preventDefault(); setWhen(true); } }}
-              onClick={() => { if (sendPress.current === -1) { sendPress.current = null; return; } if (isTouch() && document.activeElement === ta.current) ta.current?.focus(); send(); }} aria-label={T('Senden')} title={T('Senden (gedrückt halten: später senden)')}><Icon name={editing ? 'check' : 'send'} /></button>
+              onContextMenu={(e) => { if (!editing && !files.length) { e.preventDefault(); openWhen(); } }}
+              aria-disabled={locked || undefined} onClick={() => { if (sendPress.current === -1) { sendPress.current = null; return; } if (isTouch() && document.activeElement === ta.current) ta.current?.focus(); send(); }} aria-label={T('Senden')} title={T('Senden (gedrückt halten: später senden)')}><Icon name={editing ? 'check' : 'send'} /></button>
             </>
           ) : (
-            <button className="send-btn mic" onClick={startRec} aria-label={T('Sprachnachricht aufnehmen')}><Icon name="mic" /></button>
+            <button className="send-btn mic" onClick={startRec} aria-disabled={locked || undefined} aria-label={T('Sprachnachricht aufnehmen')}><Icon name="mic" /></button>
           )}
         </div>
       )}

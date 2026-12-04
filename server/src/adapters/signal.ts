@@ -4,7 +4,7 @@ import { toM4a } from '../audio.js';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { Adapter, AdapterEvents, Attachment, Mention, NewPoll, OutgoingFile, Poll } from '../types.js';
+import type { Adapter, AdapterEvents, Attachment, DirectTarget, Mention, NewPoll, OutgoingFile, Poll, Recipient } from '../types.js';
 import { replaceMentions } from '../mentions.js';
 import type { AdapterFactory } from '../hub.js';
 import { packDir, unpackDir, secureTmpDir } from '../tarball.js';
@@ -431,9 +431,11 @@ export class SignalAdapter implements Adapter {
   }
 
   // ---------- Senden ----------
-  async resolvePhone(phone: string) {
+  async startDirect(rcpt: Recipient): Promise<DirectTarget> {
+    if (rcpt.kind !== 'phone') throw Object.assign(new Error('Signal kann nur an Telefonnummern schreiben.'), { statusCode: 400 });
+    const phone = rcpt.value;
     const r = await this.call<{ number: string; uuid?: string; isRegistered: boolean }[]>('getUserStatus', { recipient: [phone] }).catch(() => null);
-    if (r && r[0] && r[0].isRegistered === false) throw new Error('Diese Nummer ist nicht bei Signal registriert.');
+    if (r && r[0] && r[0].isRegistered === false) throw Object.assign(new Error('Diese Nummer ist nicht bei Signal registriert.'), { statusCode: 422 });
     // Signal adressiert Kontakte über die UUID; mit der Nummer entstünde ein zweiter Chat neben dem des Kontakts
     const id = r?.[0]?.uuid || phone;
     return { remoteId: id, title: this.names.get(id) ?? phone };

@@ -4,7 +4,8 @@ import { NewMessage, type NewMessageEvent } from 'telegram/events/index.js';
 import { EditedMessage, type EditedMessageEvent } from 'telegram/events/EditedMessage.js';
 import { CustomFile } from 'telegram/client/uploads.js';
 import bigInt from 'big-integer';
-import type { Adapter, AdapterEvents, Attachment, Mention, NewPoll, OutgoingFile, Poll, Reaction } from '../types.js';
+import { randomInt } from 'node:crypto';
+import type { Adapter, AdapterEvents, Attachment, DirectTarget, Mention, NewPoll, OutgoingFile, Poll, Reaction, Recipient } from '../types.js';
 import type { AdapterFactory } from '../hub.js';
 
 /**
@@ -402,6 +403,49 @@ export class TelegramAdapter implements Adapter {
     const buf = await this.c.downloadMedia(m, {});
     if (!buf || typeof buf === 'string') throw new Error('Anhang nicht verfügbar');
     return buf;
+  }
+
+  /** Neuen Einzelchat über @Benutzername oder Telefonnummer: erst nachschlagen, bei Nummern sonst als Kontakt anlegen */
+  async startDirect(r: Recipient): Promise<DirectTarget> {
+    if (r.kind === 'email') throw Object.assign(new Error('Telegram kann nur an Telefonnummern und @Benutzernamen schreiben.'), { statusCode: 400 });
+    let user: Api.User | undefined;
+    try {
+      user = r.kind === 'username' ? await this.userByName(r.value) : await this.userByPhone(r.value.replace(/\D/g, ''));
+    } catch (e: any) {
+      if (/FLOOD/.test(String(e?.errorMessage ?? e?.message ?? ''))) throw Object.assign(new Error('Zu viele Versuche. Telegram verlangt eine Pause.'), { statusCode: 429 });
+      if (/USERNAME_(NOT_OCCUPIED|INVALID)|PHONE_NUMBER_INVALID/.test(String(e?.errorMessage ?? e?.message ?? ''))) user = undefined;
+      else throw e;
+    }
+    if (!user) throw Object.assign(new Error('Dazu wurde bei Telegram niemand gefunden.'), { statusCode: 422 });
+    const remoteId = utils.getPeerId(user).toString();
+    this.rememberPeer(remoteId, utils.getInputPeer(user));
+    const name = [user.firstName, user.lastName].filter(Boolean).join(' ');
+    return { remoteId, title: name || (user.username ? '@' + user.username : 'Telegram') };
+  }
+  private async userByName(username: string): Promise<Api.User | undefined> {
+    const res = await this.c.invoke(new Api.contacts.ResolveUsername({ username }));
+    // Kanäle und Gruppen zählen nicht, nur Personen (und Bots)
+    if (!(res.peer instanceof Api.PeerUser)) return undefined;
+    const id = res.peer.userId;
+    return res.users.find((u): u is Api.User => u instanceof Api.User && u.id.equals(id));
+  }
+  private async userByPhone(digits: string): Promise<Api.User | undefined> {
+    try {
+      const res = await this.c.invoke(new Api.contacts.ResolvePhone({ phone: digits }));
+      if (res.peer instanceof Api.PeerUser) {
+        const id = res.peer.userId;
+        const u = res.users.find((x): x is Api.User => x instanceof Api.User && x.id.equals(id));
+        if (u) return u;
+      }
+    } catch (e: any) {
+      // Nur „Nummer unbekannt“ führt zum Anlegen als Kontakt; Netz-, Anmelde- und Pausenfehler gehen weiter
+      if (!/PHONE_NOT_OCCUPIED/.test(String(e?.errorMessage ?? e?.message ?? ''))) throw e;
+    }
+    // Nicht auffindbar (Nummer nicht im Adressbuch): als Kontakt anlegen. Das trägt die Nummer ins Telegram-Adressbuch ein
+    const res = await this.c.invoke(new Api.contacts.ImportContacts({
+      contacts: [new Api.InputPhoneContact({ clientId: bigInt(randomInt(1, 2 ** 31)), phone: '+' + digits, firstName: '+' + digits, lastName: '' })],
+    }));
+    return res.users.find((u): u is Api.User => u instanceof Api.User);
   }
 
   async contactInfo(remoteId: string) {

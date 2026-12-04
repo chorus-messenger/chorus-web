@@ -30,6 +30,10 @@ export interface Chat {
   avatar?: string | null; customAvatar?: boolean; netTitle?: string; alias?: string | null; archived?: boolean; note?: string | null;
   info?: { phone?: string; username?: string; about?: string; description?: string; members?: number; fetchedAt?: number } | null;
 }
+/** Mögliches Absenderkonto für einen Kontakt: vorhandener Chat (chatId, title) oder neuer Chat an „to“ */
+export interface SenderOption {
+  accountId: string; network: Network; chatId?: string; to?: string; title?: string; needsSubject?: boolean; connected: boolean;
+}
 export interface EmailConfig {
   address: string; name?: string; user?: string; imapHost: string; imapPort?: number; smtpHost: string; smtpPort?: number;
   signature?: string; hideSignatures?: string[]; hideBulk?: boolean; days?: number;
@@ -134,18 +138,30 @@ export class ApiError extends Error { constructor(public status: number, msg: st
 
 export interface Receipt { who: string; name: string | null; deliveredAt: number | null; readAt: number | null; playedAt: number | null }
 
-async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+/** Zeitlimit-Signal; `AbortSignal.timeout` fehlt vor Safari/iOS 16, dann Ersatz über AbortController (Name 'AbortError'). */
+function timeoutSignal(ms: number): { signal: AbortSignal; clear: () => void } {
+  if (typeof AbortSignal.timeout === 'function') return { signal: AbortSignal.timeout(ms), clear: () => {} };
+  const c = new AbortController();
+  const id = setTimeout(() => c.abort(), ms);
+  return { signal: c.signal, clear: () => clearTimeout(id) };
+}
+
+async function req<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const r = await fetch(url, {
     method,
     headers: { 'x-chorus-lang': lang, ...(body !== undefined && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}) },
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     credentials: 'same-origin',
+    signal,
   });
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
   if (!r.ok) {
     if (r.status === 401 && !url.startsWith('/api/vault')) window.dispatchEvent(new Event('inbox:unauthorized'));
     // Fastify-Rahmenfehler liefern error: "Bad Request" und den eigentlichen Grund in message
-    const generic = !data?.error || /^(Bad Request|Not Found|Internal Server Error|Payload Too Large)$/i.test(data.error);
+    // Fastify-Standardformat {statusCode, error: "Conflict", message: "<deutscher Text>"}: immer message nehmen
+    // (deckt 409, 422, 429, 502 ab). Der eigene Fehlerhandler liefert nur {error} und bleibt unverändert.
+    const fastify = typeof data?.statusCode === 'number' && !!data?.message;
+    const generic = fastify || !data?.error || /^(Bad Request|Not Found|Internal Server Error|Payload Too Large)$/i.test(data.error);
     throw new ApiError(r.status, serverText((generic && data?.message) || data?.error || `${r.status} ${r.statusText}`.trim()), data);
   }
   return data as T;
@@ -305,7 +321,18 @@ export const api = {
   broadcast: (chatIds: string[], text: string) => req<BroadcastJob>('POST', '/api/broadcast', { chatIds, text }),
   broadcastJob: () => req<BroadcastJob | null>('GET', '/api/broadcast'),
   stats: (year: number | 'all') => req<Stats>('GET', `/api/stats?year=${year}&tz=${new Date().getTimezoneOffset()}`),
-  startChat: (accountId: string, phone: string) => req<Chat>('POST', `/api/accounts/${accountId}/start-chat`, { phone }),
+  startChat: (accountId: string, to: string, subject?: string) => req<Chat>('POST', `/api/accounts/${enc(accountId)}/start-chat`, { to, ...(subject !== undefined ? { subject } : {}) }),
+  senders: (chatId: string) => req<{ options: SenderOption[]; subject: string }>('GET', `/api/chats/${enc(chatId)}/senders`),
+  sendFrom: (chatId: string, accountId: string, subject?: string) => req<Chat[]>('POST', `/api/chats/${enc(chatId)}/send-from`, { accountId, ...(subject !== undefined ? { subject } : {}) }),
+  // Mit Zeitlimit: sonst bliebe die Sperre gegen Senden bei ausbleibender Antwort für immer. Ein später erfolgreicher
+  // Server-Rename ist unschädlich (die Chat-ID bleibt, der neue Titel kommt per chat-Ereignis).
+  setSubject: (chatId: string, subject: string) => {
+    const t = timeoutSignal(20_000);
+    return req<Chat>('PUT', `/api/chats/${enc(chatId)}/subject`, { subject }, t.signal).catch((e) => {
+      if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw new ApiError(504, T('Keine Antwort vom Server. Bitte noch einmal versuchen.'));
+      throw e;
+    }).finally(t.clear);
+  },
   search: (q: string, chats?: string[]) => req<Message[]>('GET', `/api/search?q=${encodeURIComponent(q)}${chats ? `&chats=${chats.map(enc).join(',')}` : ''}`),
 
   ai: {

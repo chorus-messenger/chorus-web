@@ -22,6 +22,7 @@ import { Vault } from './vault.js';
 import { ProfileRegistry, type ProfileEntry } from './profiles.js';
 import { Store } from './db.js';
 import { Hub, uiLang, type AdapterFactory } from './hub.js';
+import { MAX_TO, recipientErrorText } from './recipient.js';
 import type { Network } from './types.js';
 import { telegramFactory } from './adapters/telegram.js';
 import { demoFactory } from './adapters/demo.js';
@@ -41,6 +42,7 @@ import { toOggOpusTimed, toMp3, editVideo, parseVideoEdit } from './audio.js';
 import { exportZip, slug } from './export.js';
 import * as totp from './totp.js';
 import { Pairings, avatarSig, checkAvatarSig, checkMediaSig, mediaSig, viewableIndex, cleanSettings, matchDevice, newToken, plain, profileOfToken, watchChats, watchMessage, type WatchDevice, type WatchMsg } from './watch.js';
+import { loggerOptions, quietNotFound } from './logreq.js';
 
 const VERSION = '0.7.0';
 const PORT = Number(process.env.PORT ?? 8080);
@@ -141,7 +143,7 @@ const logStream = {
     } catch { /* ignore */ }
   },
 };
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info', stream: logStream }, trustProxy: trustProxySetting() as boolean | string, bodyLimit: 2 * 1024 * 1024,
+const app = Fastify({ logger: loggerOptions(logStream, process.env.LOG_LEVEL ?? 'info'), trustProxy: trustProxySetting() as boolean | string, bodyLimit: 2 * 1024 * 1024,
   // Nachrichten-IDs in Signal-Gruppen (Konto + Gruppen-ID + Zeit + UUID) sind länger als die Standardgrenze von 100 Zeichen → sonst „Bad Request“
   routerOptions: { maxParamLength: 1000 } });
 // Antworten komprimieren (App-Skript ~700 KB → ~200 KB, Chatliste/Verläufe als JSON auf einen Bruchteil).
@@ -568,7 +570,11 @@ function outLang(h: Hub, id: string, mine: string): string | null {
   const tr = src?.translate;
   return tr?.on && tr.out !== false && tr.lang && tr.lang !== mine && tr.langName && src?.aiEnabled ? tr.langName : null;
 }
-async function sendMaybeTranslated(h: Hub, ai: Ai, id: string, raw: string, replyTo: string | null, translate: boolean) {
+function sendMaybeTranslated(h: Hub, ai: Ai, id: string, raw: string, replyTo: string | null, translate: boolean) {
+  // Chat reservieren, solange übersetzt und gesendet wird
+  return h.hold(id, () => sendMaybeTranslatedNow(h, ai, id, raw, replyTo, translate));
+}
+async function sendMaybeTranslatedNow(h: Hub, ai: Ai, id: string, raw: string, replyTo: string | null, translate: boolean) {
   const chat = h.store.getChat(id);
   const { text, bot } = splitBotMark(raw);
   const tg = chat?.network === 'telegram';
@@ -589,7 +595,8 @@ app.post('/api/chats/:id/send', async (req) => {
   await sendMaybeTranslated(H(req), A(req), id, text, replyTo ?? null, !!translate);
   return { ok: true };
 });
-app.post('/api/chats/:id/upload', async (req) => {
+app.post('/api/chats/:id/upload', async (req) => H(req).hold((req.params as any).id, () => uploadChat(req)));
+async function uploadChat(req: FastifyRequest) {
   const part = await req.file();
   if (!part) throw Object.assign(new Error('Keine Datei'), { statusCode: 400 });
   let data = await part.toBuffer();
@@ -618,7 +625,7 @@ app.post('/api/chats/:id/upload', async (req) => {
     void r.done.then(mark);
   }
   return { ok: true };
-});
+}
 
 // Weiterleiten: an beliebige Chats, auch über Messenger hinweg. Gesendet wird immer als neue Nachricht mit Text und Anhängen
 // (native Weiterleitung gibt es nur innerhalb desselben Messengers und Kontos; so verhält es sich überall gleich).
@@ -630,17 +637,21 @@ app.post('/api/messages/:id/forward', async (req) => {
   if (!ids.length) throw Object.assign(new Error('Kein Zielchat gewählt'), { statusCode: 400 });
   const text = (msg.text || '').trim();
   const files: OutgoingFile[] = [];
-  for (let i = 0; i < msg.attachments.length; i++) {
-    const a = msg.attachments[i];
-    let data: Buffer;
-    try { data = await h.attachmentData(msg, i); }
-    catch (e: any) { throw Object.assign(new Error(`Anhang „${a.name}“ konnte nicht geladen werden: ${e?.message ?? e}`), { statusCode: 502 }); }
-    files.push({ data, name: a.name || 'datei', mime: a.mime || 'application/octet-stream', voice: a.kind === 'voice', durationSec: a.durationSec,
-      ...(a.width && a.height ? { width: a.width, height: a.height } : {}) });
-  }
-  if (!text && !files.length) throw Object.assign(new Error('Nichts zum Weiterleiten'), { statusCode: 400 });
+  // Alle Zielchats reservieren, bevor das erste await kommt (Anhang laden); freigegeben wird nach der jeweiligen Sendung
+  const gates = ids.map((id) => { let release!: () => void; const wait = new Promise<void>((r) => { release = r; }); void h.hold(id, () => wait); return release; });
+  try {
+    for (let i = 0; i < msg.attachments.length; i++) {
+      const a = msg.attachments[i];
+      let data: Buffer;
+      try { data = await h.attachmentData(msg, i); }
+      catch (e: any) { throw Object.assign(new Error(`Anhang „${a.name}“ konnte nicht geladen werden: ${e?.message ?? e}`), { statusCode: 502 }); }
+      files.push({ data, name: a.name || 'datei', mime: a.mime || 'application/octet-stream', voice: a.kind === 'voice', durationSec: a.durationSec,
+        ...(a.width && a.height ? { width: a.width, height: a.height } : {}) });
+    }
+    if (!text && !files.length) throw Object.assign(new Error('Nichts zum Weiterleiten'), { statusCode: 400 });
+  } catch (e) { for (const r of gates) r(); throw e; }
   // Pro Ziel der Reihe nach (Reihenfolge der Anhänge bleibt), Ziele parallel. Fehler zeigt die Nachricht selbst als „fehlgeschlagen“.
-  for (const id of ids) {
+  ids.forEach((id, k) => {
     void (async () => {
       try {
         if (!files.length) { await h.sendText(id, text); return; }
@@ -649,8 +660,9 @@ app.post('/api/messages/:id/forward', async (req) => {
         for (let i = 0; i < files.length; i++) await (await h.sendFile(id, files[i], i === 0 && capFirst ? text : undefined)).done;
         if (text && !capFirst) await h.sendText(id, text);
       } catch (e: any) { req.log.warn({ id, err: e?.message }, 'Weiterleiten fehlgeschlagen'); }
+      finally { gates[k](); }
     })();
-  }
+  });
   return { ok: true, count: ids.length };
 });
 /** Umfrage erstellen und abstimmen (Telegram, WhatsApp, Signal) */
@@ -719,7 +731,35 @@ app.delete('/api/messages/:id', async (req) => {
   return { ok: true };
 });
 
-app.post('/api/accounts/:id/start-chat', async (req) => H(req).startChat((req.params as any).id, String((req.body as any)?.phone ?? '')));
+// Neuer Empfänger (Nummer, @Benutzername, E-Mail), Absenderwahl und Betreff. Weder Empfänger noch Betreff werden geloggt.
+const ID_RE = /^[\w-]{1,40}$/;
+const bad = (status: number, msg: string) => Object.assign(new Error(msg), { statusCode: status });
+/** Betreff aus dem Body: fehlt er, ist er leer; sonst ein String von höchstens 1000 Zeichen (der Hub kürzt und bereinigt) */
+function subjectArg(v: unknown): string | undefined {
+  if (v == null) return undefined;
+  if (typeof v !== 'string' || v.length > 1000) throw bad(400, 'Der Betreff ist ungültig.');
+  return v;
+}
+app.post('/api/accounts/:id/start-chat', strict, async (req) => {
+  const id = String((req.params as any).id);
+  if (!ID_RE.test(id)) throw bad(404, 'Konto nicht gefunden');
+  const b = (req.body ?? {}) as { to?: unknown; phone?: unknown; subject?: unknown };
+  const to = b.to ?? b.phone; // phone: alter Name des Felds
+  if (typeof to !== 'string') throw bad(400, recipientErrorText('type'));
+  if (to.length > MAX_TO) throw bad(400, recipientErrorText('length'));
+  return H(req).startDirect(id, to, { subject: subjectArg(b.subject) });
+});
+app.get('/api/chats/:id/senders', async (req) => H(req).senderOptions((req.params as any).id));
+app.post('/api/chats/:id/send-from', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+  const b = (req.body ?? {}) as { accountId?: unknown; subject?: unknown };
+  if (typeof b.accountId !== 'string' || !ID_RE.test(b.accountId)) throw bad(400, 'Konto ungültig.');
+  return H(req).sendFrom((req.params as any).id, b.accountId, subjectArg(b.subject));
+});
+app.put('/api/chats/:id/subject', async (req) => {
+  const subject = subjectArg((req.body as any)?.subject);
+  if (subject === undefined) throw bad(400, 'Bitte einen Betreff eingeben.');
+  return H(req).renameSubject((req.params as any).id, subject);
+});
 
 // ---------- KI ----------
 function needAi(req: FastifyRequest, chatId: string) {
@@ -1004,9 +1044,11 @@ app.post('/api/planned/:id/now', async (req) => {
   const p = P(req).list().find((x) => x.id === (req.params as any).id);
   if (!p) throw Object.assign(new Error('Nicht gefunden'), { statusCode: 404 });
   // Erst aus der Liste nehmen, dann senden: sonst kann der Planer denselben Eintrag gleichzeitig senden (doppelte Nachricht)
-  P(req).remove(p.id);
-  try { await sendMaybeTranslated(H(req), A(req), p.chatId, p.text, p.replyTo ?? null, !!p.translate); }
-  catch (e: any) { if (!e?.shown) P(req).restore(p, String(e?.message ?? e)); throw e; }
+  await H(req).hold(p.chatId, async () => {
+    P(req).remove(p.id);
+    try { await sendMaybeTranslated(H(req), A(req), p.chatId, p.text, p.replyTo ?? null, !!p.translate); }
+    catch (e: any) { if (!e?.shown) P(req).restore(p, String(e?.message ?? e)); throw e; }
+  });
   return { ok: true };
 });
 
@@ -1085,13 +1127,15 @@ app.post('/api/ai/dictate', async (req) => {
 app.post('/api/chats/:id/ai/voice', async (req) => {
   const id = (req.params as any).id;
   const { text, replyTo, preview } = (req.body ?? {}) as { text?: string; replyTo?: string | null; preview?: boolean };
-  const mp3 = await A(req).speak(String(text ?? ''));
-  if (preview) return { audio: mp3.toString('base64'), mime: 'audio/mpeg' };
-  const { data, durationSec } = await toOggOpusTimed(mp3);
   const h = H(req);
-  const { done } = await h.sendFile(id, { data, name: 'sprachnachricht.ogg', mime: 'audio/ogg', voice: true, durationSec }, undefined, replyTo || null);
-  void done.then((m) => h.markBot(m)); // KI-Stimme: immer mit 🤖 kennzeichnen
-  return { ok: true };
+  return h.hold(id, async () => {
+    const mp3 = await A(req).speak(String(text ?? ''));
+    if (preview) return { audio: mp3.toString('base64'), mime: 'audio/mpeg' };
+    const { data, durationSec } = await toOggOpusTimed(mp3);
+    const { done } = await h.sendFile(id, { data, name: 'sprachnachricht.ogg', mime: 'audio/ogg', voice: true, durationSec }, undefined, replyTo || null);
+    void done.then((m) => h.markBot(m)); // KI-Stimme: immer mit 🤖 kennzeichnen
+    return { ok: true };
+  });
 });
 app.post('/api/messages/:id/transcribe', async (req) => {
   const h = H(req);
@@ -1364,8 +1408,10 @@ app.post('/api/chats/:id/gif', async (req) => {
   const id = (req.params as any).id, h = H(req);
   const chat = h.store.getChat(id);
   if (!chat || !gif) throw Object.assign(new Error('Nicht gefunden'), { statusCode: 404 });
-  const f = await fetchGif(String(gif), chat.network === 'whatsapp' || chat.network === 'telegram' ? 'mp4' : 'gif');
-  await h.sendFile(id, { ...f, gif: true, ...(f.width && f.height ? { width: f.width, height: f.height } : {}) }, undefined, replyTo || null);
+  await h.hold(id, async () => {
+    const f = await fetchGif(String(gif), chat.network === 'whatsapp' || chat.network === 'telegram' ? 'mp4' : 'gif');
+    await h.sendFile(id, { ...f, gif: true, ...(f.width && f.height ? { width: f.width, height: f.height } : {}) }, undefined, replyTo || null);
+  });
   return { ok: true };
 });
 
@@ -1503,15 +1549,7 @@ app.get('/api/chats/:id/link', async (req) => {
 });
 app.post('/api/chats/:id/link', async (req) => {
   const h = H(req);
-  const a = h.store.getChat((req.params as any).id), b = h.store.getChat(String((req.body as any)?.other ?? ''));
-  if (!a || !b || a.id === b.id) throw Object.assign(new Error('Chat nicht gefunden'), { statusCode: 404 });
-  if (!linkable(a) || a.kind !== b.kind) throw Object.assign(new Error('Nur Einzelchats mit Einzelchats und Gruppen mit Gruppen lassen sich zusammenführen.'), { statusCode: 400 });
-  const link = a.link || b.link || randomUUID().slice(0, 12);
-  // Hatte b schon eine eigene Gruppe, die ganze Gruppe mitnehmen
-  for (const id of [a.id, b.id, ...(b.link && b.link !== link ? h.store.linkedIds(b.link) : [])]) h.store.setLink(id, link);
-  const out = h.store.linkedIds(link).map((id) => h.store.getChat(id)!);
-  for (const c of out) h.emit({ type: 'chat', chat: c });
-  return out;
+  return h.linkChats((req.params as any).id, String((req.body as any)?.other ?? ''));
 });
 app.delete('/api/chats/:id/link', async (req) => {
   const h = H(req);
@@ -1635,6 +1673,9 @@ if (existsSync(WEB_DIR)) {
     if (path.startsWith('/assets/') || /\.[a-z0-9]+$/i.test(path)) return reply.code(404).type('text/plain').send('Nicht gefunden');
     return reply.header('Cache-Control', 'no-cache').sendFile('index.html');
   });
+} else {
+  // Eigener Handler, damit Fastify nicht „Route GET:/pfad not found“ mit dem vollen Pfad loggt
+  quietNotFound(app);
 }
 
 app.setErrorHandler((err: any, _req, reply) => {
