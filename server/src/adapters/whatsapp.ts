@@ -3,7 +3,7 @@ import makeWASocket, {
   jidNormalizedUser, isJidGroup, proto, generateMessageIDV2, fetchLatestWaWebVersion, type WAVersion, type AuthenticationState, type SignalDataTypeMap, type WAMessage, type WAMessageKey, type WASocket,
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
-import type { Adapter, AdapterEvents, Attachment, Mention, NewPoll, OutgoingFile, Message, Poll, PollVote } from '../types.js';
+import type { Adapter, AdapterEvents, Attachment, DirectTarget, Mention, NewPoll, OutgoingFile, Message, Poll, PollVote, Recipient } from '../types.js';
 import { encryptPollVote, optionIndexes, tryDecryptPollVote } from '../wapoll.js';
 import { randomBytes } from 'node:crypto';
 import { replaceMentions } from '../mentions.js';
@@ -492,10 +492,12 @@ export class WhatsAppAdapter implements Adapter {
   }
 
   // ---------- Senden ----------
-  async resolvePhone(phone: string) {
+  async startDirect(rcpt: Recipient): Promise<DirectTarget> {
+    if (rcpt.kind !== 'phone') throw Object.assign(new Error('WhatsApp kann nur an Telefonnummern schreiben.'), { statusCode: 400 });
+    const phone = rcpt.value;
     const res = await this.s.onWhatsApp(phone.replace(/\D/g, ''));
     const hit = res?.[0];
-    if (!hit?.exists) throw new Error('Diese Nummer ist nicht bei WhatsApp registriert.');
+    if (!hit?.exists) throw Object.assign(new Error('Diese Nummer ist nicht bei WhatsApp registriert.'), { statusCode: 422 });
     return { remoteId: hit.jid, title: phone };
   }
 

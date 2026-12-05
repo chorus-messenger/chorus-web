@@ -2,7 +2,7 @@ import { haptic } from '../haptics';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, serverText, type Account, type Chat, type Message, type Network } from '../api';
 import type { Filter } from '../App';
-import { NETWORKS, askMailDelete, dayLabel, listTime } from '../util';
+import { NETWORKS, accountName, accountTitle, askMailDelete, byNetwork, dayLabel, listTime } from '../util';
 import { Avatar } from './Rail';
 import { Icon } from './Icon';
 import { StatusIcon } from './Message';
@@ -21,8 +21,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
   // Filterleiste ein-/ausblenden (Standard: aus), Zustand bleibt gespeichert
   const [showFilters, setShowFilters] = useState(() => localStorage.getItem('inbox:showFilters') === '1');
   const toggleFilters = () => setShowFilters((v) => { localStorage.setItem('inbox:showFilters', v ? '0' : '1'); return !v; });
-  const filterActive = filter.unread || filter.nets.length > 0;
-  const nets = [...new Set(accounts.map((a) => a.network))];
+  const filterActive = filter.unread || filter.accs.length > 0;
   const archivedCount = useMemo(() => chats.filter((c) => c.archived && c.lastTs > 0).length, [chats]);
 
   // Zusammengeführte Kontakte: nur eine Zeile pro Person (der zuletzt aktive Chat), Ungelesene zusammengezählt
@@ -42,7 +41,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
       (c.lastTs > 0 || c.id === active || !!s) &&
       (s ? true : filter.archived ? !!c.archived : !c.archived) &&
       (!filter.unread || c.unread > 0) &&
-      (!filter.nets.length || filter.nets.includes(c.network)) &&
+      (!filter.accs.length || filter.accs.includes(c.accountId)) &&
       (!s || c.title.toLowerCase().includes(s) || (c.peer?.name ?? '').toLowerCase().includes(s) || (c.peer?.id ?? '').includes(s) || (c.netTitle ?? '').toLowerCase().includes(s) || c.lastText.toLowerCase().includes(s)))
       .filter((c) => { if (!c.link || (groups.get(c.link)?.length ?? 0) < 2) return true; if (seen.has(c.link)) return false; seen.add(c.link); return true; })
       .map((c) => {
@@ -87,7 +86,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
   };
 
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(''), 2200); };
-  const toggleNet = (n: Network) => setFilter({ ...filter, nets: filter.nets.includes(n) ? filter.nets.filter((x) => x !== n) : [...filter.nets, n] });
+  const toggleAcc = (id: string) => setFilter({ ...filter, accs: filter.accs.includes(id) ? filter.accs.filter((x) => x !== id) : [...filter.accs, id] });
 
   // Aktionen für eine oder mehrere Chats
   const act = async (ids: string[], what: 'read' | 'unread' | 'archive' | 'unarchive' | 'mute' | 'unmute' | 'pin' | 'unpin' | 'delete'): Promise<boolean | void> => {
@@ -212,7 +211,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
             <button className={`icon-btn ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label="Filter" aria-pressed={showFilters}><Icon name="filter" /></button>
             <button className="icon-btn" onClick={() => setSel(new Set())} title={T('Auswählen')} aria-label={T('Auswählen')}><Icon name="select" /></button>
             {!filter.archived && archivedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, archived: true })} title={T('Archiv ({0})', archivedCount)} aria-label={T('Archiv')}><Icon name="archive" /></button>}
-            <button className={`btn small primary new-btn ${newCompact ? 'compact' : ''}`} onClick={onNew} title={T('Neue Nachricht')} aria-label={T('Neue Nachricht')}><Icon name="edit" size={16} /><span className="new-btn-label">{T('Neue Nachricht')}</span></button>
+            <button data-opener="new-chat" className={`btn small primary new-btn ${newCompact ? 'compact' : ''}`} onClick={onNew} title={T('Neue Nachricht')} aria-label={T('Neue Nachricht')}><Icon name="edit" size={16} /><span className="new-btn-label">{T('Neue Nachricht')}</span></button>
             <button className="icon-btn mobile-only" onClick={onSettings} title={T('Einstellungen')} aria-label={T('Einstellungen')}><Icon name="settings" /></button>
           </div>}
         </header>
@@ -222,20 +221,25 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
         <input placeholder={T('Suchen')} value={q} onChange={(e) => setQ(e.target.value)} />
         {q && <button className="icon-btn small" onClick={() => setQ('')}><Icon name="close" size={16} /></button>}
       </div>
-      {showFilters && <div className="filters" role="toolbar" aria-label="Filter">
-        <button className={`pill ${!filter.unread && !filter.nets.length ? 'on' : ''}`} onClick={() => setFilter({ ...filter, unread: false, nets: [] })}>{T('Alle')}</button>
-        <button className={`pill ${filter.unread ? 'on' : ''}`} onClick={() => setFilter({ ...filter, unread: !filter.unread })}>{T('Ungelesen')}</button>
-        {nets.map((n) => (
-          <button key={n} className={`pill ${filter.nets.includes(n) ? 'on' : ''}`} onClick={() => toggleNet(n)} aria-pressed={filter.nets.includes(n)}>
-            <span className="dot" style={{ background: NETWORKS[n].color }} />{NETWORKS[n].name}
-          </button>
-        ))}
-      </div>}
+      {showFilters && <fieldset className="filters" aria-label="Filter">
+        <div className="row gap">
+          <button className={`pill ${!filter.unread && !filter.accs.length ? 'on' : ''}`} onClick={() => setFilter({ ...filter, unread: false, accs: [] })} aria-pressed={!filter.unread && !filter.accs.length}>{T('Alle')}</button>
+          <button className={`pill ${filter.unread ? 'on' : ''}`} onClick={() => setFilter({ ...filter, unread: !filter.unread })} aria-pressed={filter.unread}>{T('Ungelesen')}</button>
+        </div>
+        {byNetwork(accounts).map((a) => {
+          const name = accountName(a, accounts), net = NETWORKS[a.network];
+          return (
+            <button key={a.id} className={`filter-acc ${filter.accs.includes(a.id) ? 'on' : ''}`} style={{ '--net': net.color } as React.CSSProperties} onClick={() => toggleAcc(a.id)} aria-pressed={filter.accs.includes(a.id)} title={accountTitle(a, accounts)}>
+              <span className="dot" /><span className="filter-acc-name">{name}</span>{!name.startsWith(net.name) && <small>{net.name}</small>}
+            </button>
+          );
+        })}
+      </fieldset>}
       {!online && <div className="banner warn">{T('Keine Verbindung zum Server. Chorus versucht es weiter …')}</div>}
       {problems.map((a) => (
         <button key={a.id} className="banner warn clickable" onClick={onFixAccount}>
           <Icon name="alert" size={18} />
-          <span><b>{NETWORKS[a.network].name}</b>: {a.status.state === 'qr' || a.status.state === 'need_input' ? T('Anmeldung nicht abgeschlossen') : (a.status.message && serverText(a.status.message)) || T('nicht verbunden')}{T('. Tippen zum Beheben.')}</span>
+          <span><b>{accountTitle(a, accounts)}</b>: {a.status.state === 'qr' || a.status.state === 'need_input' ? T('Anmeldung nicht abgeschlossen') : (a.status.message && serverText(a.status.message)) || T('nicht verbunden')}{T('. Tippen zum Beheben.')}</span>
         </button>
       ))}
       <ul className="chats" ref={listRef}>
@@ -290,7 +294,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
-      {accounts.length > 0 && !sel && <button className="fab mobile-only" onClick={onNew} aria-label={T('Neue Nachricht')}><Icon name="edit" /></button>}
+      {accounts.length > 0 && !sel && <button data-opener="new-chat" className="fab mobile-only" onClick={onNew} aria-label={T('Neue Nachricht')}><Icon name="edit" /></button>}
     </section>
   );
 }

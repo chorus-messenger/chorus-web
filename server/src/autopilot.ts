@@ -47,11 +47,16 @@ export class AutopilotRunner {
       const chat = this.hub.store.getChat(chatId);
       const a = chat?.autopilot;
       if (!chat || !a?.on || !chat.aiEnabled || a.used >= a.max) return;
-      const text = await this.ai.autoReply(chatId, a.note, a.max - a.used, { rule: a.rule, style: a.style, group: chat.kind === 'group', trigger: a.trigger });
-      if (!text) { console.log(`[autopilot] ${chatId}: KI sieht keinen Antwortbedarf`); return; }
-      // Kennzeichnung: 🤖 als Reaktion auf die eigene Nachricht; Telegram erlaubt 🤖 nicht als Reaktion, dort „– 🤖“ anhängen
-      const suffix = a.mark && chat.network === 'telegram';
-      const sent = await this.hub.sendText(chatId, suffix ? `${text} – 🤖` : text);
+      // Chat reservieren, solange die KI antwortet und gesendet wird
+      const r = await this.hub.hold(chatId, async () => {
+        const text = await this.ai.autoReply(chatId, a.note, a.max - a.used, { rule: a.rule, style: a.style, group: chat.kind === 'group', trigger: a.trigger });
+        if (!text) return null;
+        // Kennzeichnung: 🤖 als Reaktion auf die eigene Nachricht; Telegram erlaubt 🤖 nicht als Reaktion, dort „– 🤖“ anhängen
+        const suffix = a.mark && chat.network === 'telegram';
+        return { suffix, sent: await this.hub.sendText(chatId, suffix ? `${text} – 🤖` : text) };
+      });
+      if (!r) { console.log(`[autopilot] ${chatId}: KI sieht keinen Antwortbedarf`); return; }
+      const { suffix, sent } = r;
       if (a.mark && !suffix) await this.hub.markBot(sent);
       const used = a.used + 1;
       this.set(chatId, { ...a, used, on: used < a.max });

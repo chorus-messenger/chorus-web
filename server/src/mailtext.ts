@@ -1,4 +1,5 @@
 /** E-Mail-Text für die Sprechblase aufbereiten: Zitate, Antwortverläufe und Signaturen entfernen */
+import { createHash } from 'node:crypto';
 
 /** Betreff ohne „Re:“, „AW:“, „Fwd:“, „WG:“ … (auch mehrfach und mit [Zähler]) */
 export function normSubject(s: string | undefined | null): string {
@@ -9,6 +10,72 @@ export function normSubject(s: string | undefined | null): string {
     t = n;
   }
   return t;
+}
+
+/** Betreff eines E-Mail-Chats (ohne „Re:“); ohne Betreff ein fester Platzhalter */
+export const threadSubject = (subject: string | undefined | null) => normSubject(subject) || '(kein Betreff)';
+
+/** Schlüssel eines E-Mail-Chats: Gegenüber und Betreff (groß-/kleingeschrieben und „Re:“ egal) */
+export function threadKey(peer: string, subject: string | undefined | null): string {
+  const h = createHash('sha1').update(threadSubject(subject).trim().toLowerCase()).digest('hex').slice(0, 10);
+  return `${peer.trim().toLowerCase()}|${h}`;
+}
+
+type ThreadRef = { peer: string; subj: string };
+
+/**
+ * Alias-Zuordnung (threadKey -> remoteId): Die Chat-ID bleibt beim Ändern des Betreffs stabil.
+ * Invariante: Für jeden Thread T mit remoteId R gilt threadKey(T.peer, T.subj) === R
+ * ODER alias[threadKey(T.peer, T.subj)] === R.
+ */
+
+/** remoteId des Threads, dem dieser Betreff gehört; null, wenn es keinen gibt */
+export function threadOwner(threads: Record<string, ThreadRef>, alias: Record<string, string>, peer: string, subject: string | undefined | null): string | null {
+  const k = threadKey(peer, subject);
+  const a = Object.hasOwn(alias, k) ? alias[k] : undefined;
+  if (a && Object.hasOwn(threads, a)) return a;
+  const t = Object.hasOwn(threads, k) ? threads[k] : undefined;
+  if (t && threadKey(t.peer, t.subj) === k) return k;
+  return null;
+}
+
+/** remoteId für eine Mail zu diesem Betreff: der Owner, sonst eine neue ID (bei belegtem Schlüssel `k~n`, dann ist der Alias k -> id zu setzen) */
+export function threadIdFor(threads: Record<string, ThreadRef>, alias: Record<string, string>, peer: string, subject: string | undefined | null): { id: string; alias?: string } {
+  const owner = threadOwner(threads, alias, peer, subject);
+  if (owner) return { id: owner };
+  const k = threadKey(peer, subject);
+  if (!Object.hasOwn(threads, k)) return { id: k };
+  let n = 2;
+  while (Object.hasOwn(threads, `${k}~${n}`)) n++;
+  return { id: `${k}~${n}`, alias: k };
+}
+
+/** Alle Aliase entfernen, die auf diese remoteId zeigen */
+export function dropAliases(alias: Record<string, string>, remoteId: string) {
+  for (const k of Object.keys(alias)) if (alias[k] === remoteId) delete alias[k];
+}
+
+/**
+ * Betreff eines Threads ändern, die remoteId bleibt. Hängt die Aliase um und setzt subj.
+ * false bei Kollision (der neue Betreff gehört schon einem anderen Thread des Gegenübers); dann ändert sich nichts.
+ */
+export function retitleThread(threads: Record<string, ThreadRef>, alias: Record<string, string>, remoteId: string, subject: string): boolean {
+  const t = Object.hasOwn(threads, remoteId) ? threads[remoteId] : undefined;
+  if (!t) return false;
+  const k = threadKey(t.peer, subject);
+  if (k === threadKey(t.peer, t.subj)) { t.subj = subject; return true; }
+  const owner = threadOwner(threads, alias, t.peer, subject);
+  if (owner && owner !== remoteId) return false;
+  dropAliases(alias, remoteId);
+  if (k !== remoteId) alias[k] = remoteId;
+  t.subj = subject;
+  return true;
+}
+
+/** Kopfzeilen für Betreff und Bezug: die erste Mail eines Chats ohne „Re:“ und ohne Bezug, jede weitere als Antwort */
+export function replyHeaders(t: { subj: string; lastMid?: string; refs: string[] }) {
+  if (!t.lastMid) return { subject: t.subj };
+  return { subject: `Re: ${t.subj}`, inReplyTo: t.lastMid, references: t.refs.length ? t.refs : undefined };
 }
 
 /** Zeilen, ab denen der zitierte Verlauf beginnt */

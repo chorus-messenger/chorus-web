@@ -12,8 +12,9 @@ type Busy = '' | 'summary' | 'suggest' | 'toggle' | 'compose' | 'send' | 'dictat
 const TAB_KEY = 'inbox:ai-tab';
 
 /** KI-Leiste über dem Eingabefeld, aufgeteilt in drei Reiter */
-export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
-  chat: Chat; replyTo: Message | null; onClose: () => void; onUse: (text: string) => void; onError: (t: string) => void;
+export function AiPanel({ chat, target, replyTo, locked, onInfo, onClose, onUse, onError }: {
+  chat: Chat; /** Chat, über den gesendet wird (gewählter Absender); der Gesprächskontext bleibt chat */ target?: Chat;
+  /** Betreff ungespeichert oder wird gespeichert: nicht senden */ locked?: boolean; onInfo?: (t: string) => void; replyTo: Message | null; onClose: () => void; onUse: (text: string) => void; onError: (t: string) => void;
 }) {
   const ai = useAi();
   const [tab, setTabState] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) as Tab) || 'write');
@@ -49,7 +50,7 @@ export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
         <CloseBtn onClose={onClose} />
       </div>
       {!ai ? <p className="muted">{T('Lade …')}</p>
-        : tab === 'write' ? <WriteTab chat={chat} replyTo={replyTo} busy={busy} run={run} voiceOk={ai.features.voice} dictateOk={ai.features.transcribe} openSettings={openSettings} onError={onError} onDone={onClose} />
+        : tab === 'write' ? <WriteTab locked={locked} onInfo={onInfo} target={target ?? chat} chat={chat} replyTo={replyTo} busy={busy} run={run} voiceOk={ai.features.voice} dictateOk={ai.features.transcribe} openSettings={openSettings} onError={onError} onDone={onClose} />
         : !chat.aiEnabled ? <OptIn chat={chat} busy={busy} run={run} what={tab === 'auto' ? T('Der Autobot') : T('Zusammenfassen und Vorschläge')} />
         : tab === 'overview' ? <OverviewTab chat={chat} busy={busy} run={run} onUse={onUse} />
         : <AutoTab chat={chat} onError={onError} />}
@@ -73,8 +74,8 @@ function CloseBtn({ onClose }: { onClose: () => void }) {
 type Run = (what: Busy, fn: () => Promise<void>) => Promise<void>;
 
 /** Reiter „Schreiben“: Auftrag tippen oder sprechen, als Text oder Sprachnachricht */
-function WriteTab({ chat, replyTo, busy, run, voiceOk, dictateOk, openSettings, onError, onDone }: {
-  chat: Chat; replyTo: Message | null; busy: Busy; run: Run; voiceOk: boolean; dictateOk: boolean; openSettings: () => void; onError: (t: string) => void; onDone: () => void;
+function WriteTab({ locked, onInfo, target, chat, replyTo, busy, run, voiceOk, dictateOk, openSettings, onError, onDone }: {
+  locked?: boolean; onInfo?: (t: string) => void; target: Chat; chat: Chat; replyTo: Message | null; busy: Busy; run: Run; voiceOk: boolean; dictateOk: boolean; openSettings: () => void; onError: (t: string) => void; onDone: () => void;
 }) {
   const [task, setTask] = useState('');
   const [mode, setMode] = useState<'text' | 'voice'>('text');
@@ -88,11 +89,12 @@ function WriteTab({ chat, replyTo, busy, run, voiceOk, dictateOk, openSettings, 
   // Senden schließt die KI-Leiste sofort, die Nachricht erscheint dann wie gewohnt im Chat
   const send = () => {
     if (!draft) return;
+    if (locked) { onInfo?.(T('Bitte erst den Betreff speichern.')); return; }
     const d = draft, r = replyTo?.remoteId;
     // War die Tastatur offen, bleibt sie offen: Fokus noch im selben Tipp ins normale Eingabefeld legen
     if (document.activeElement?.matches('textarea, input')) document.querySelector<HTMLTextAreaElement>('.composer-wrap textarea')?.focus();
     setDraft(null); setTask(''); onDone();
-    (d.mode === 'voice' ? api.ai.voice(chat.id, d.text, r) : api.send(chat.id, withBot(d.text), r)).catch((e: any) => onError(e.message));
+    (d.mode === 'voice' ? api.ai.voice(target.id, d.text, r) : api.send(target.id, withBot(d.text), r)).catch((e: any) => onError(e.message));
   };
   const listen = () => draft && run('listen', async () => {
     const { audio, mime } = await api.ai.preview(chat.id, draft.text);
@@ -126,7 +128,7 @@ function WriteTab({ chat, replyTo, busy, run, voiceOk, dictateOk, openSettings, 
           <button className="btn ghost small" disabled={!!busy} onClick={() => compose(draft.mode)} title={T('Neu formulieren')}><Icon name="refresh" size={16} /></button>
           {draft.mode === 'voice' && <button className="btn ghost small" disabled={!!busy} onClick={listen}>{busy === 'listen' ? <span className="spinner" /> : <Icon name="play" size={16} />} {T('Anhören')}</button>}
           <span className="grow" />
-          <button className="btn primary small" disabled={!draft.text.trim() || !!busy} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={send}>
+          <button className="btn primary small" disabled={!draft.text.trim() || !!busy} aria-disabled={locked || undefined} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={send}>
             {busy === 'send' ? <span className="spinner" /> : <Icon name="send" size={16} />} {T('Senden')}
           </button>
         </div>

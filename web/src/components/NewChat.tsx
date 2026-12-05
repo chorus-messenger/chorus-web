@@ -1,18 +1,46 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, serverText, type Account, type Chat } from '../api';
 import { NETWORKS } from '../util';
 import { Avatar } from './Rail';
 import { Icon } from './Icon';
 import { T, lang, locale } from '../i18n';
 import { setBroadcast, useBroadcast } from '../broadcastState';
+import { recipientKind } from '../recipient';
+import { trapTab, useReturnFocus } from '../focusTrap';
+import { NewRecipient } from './NewRecipient';
 
 const MAX_BULK = 50;
 
-/** „Neue Nachricht“: Kontakt oder Gruppe suchen oder an eine Nummer schreiben */
+/** Titel im Dialogkopf */
+function headTitleOf(view: 'list' | 'new', bulk: boolean): string {
+  if (view === 'new') return T('Neuer Empfänger');
+  return bulk ? T('Massen-Nachricht') : T('Neue Nachricht');
+}
+/** Fokus an den Ursprung zurückgeben, sonst ins Suchfeld */
+const focusOrigin = (target: HTMLElement | null, fallback: HTMLElement | null) => (target ?? fallback)?.focus();
+
+/** „Neue Nachricht“: Kontakt oder Gruppe suchen oder über „+“ an einen neuen Empfänger schreiben (Nummer, E-Mail, @Name) */
 export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
   chats: Chat[]; accounts: Account[]; onOpen: (id: string) => void; onClose: () => void; onFound: (cs: Chat[]) => void;
 }) {
   const [q, setQ] = useState('');
+  // Ansicht: Liste oder Formular für einen neuen Empfänger (im selben Dialog)
+  const [view, setView] = useState<'list' | 'new'>('list');
+  const [prefill, setPrefill] = useState('');
+  const plusRef = useRef<HTMLButtonElement>(null);
+  const hintRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const modal = useRef<HTMLDivElement>(null);
+  const origin = useRef<'plus' | 'hint'>('plus');
+  // Das Suchfeld fokussiert sich nur beim ersten Öffnen selbst, nicht beim Zurück aus dem Formular
+  const [fresh, setFresh] = useState(true);
+  useReturnFocus(() => [...document.querySelectorAll<HTMLElement>('[data-opener="new-chat"]')].find((e) => e.getClientRects().length > 0) ?? null);
+  const openForm = (to: string, from: 'plus' | 'hint') => { origin.current = from; setFresh(false); setPrefill(to); setView('new'); };
+  // Zurück: Fokus dorthin, woher man kam („+“ oder Hinweis), sonst ins Suchfeld
+  const backToList = () => {
+    setView('list');
+    requestAnimationFrame(() => focusOrigin(origin.current === 'hint' ? hintRef.current : plusRef.current, searchRef.current));
+  };
   // Massen-Nachricht: mehrere Empfänger auswählen, jeder bekommt die Nachricht einzeln über seinen Messenger
   const [bulk, setBulk] = useState(false);
   const [picked, setPicked] = useState<Chat[]>([]);
@@ -36,8 +64,6 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
     const t = setTimeout(() => { api.searchChats(s).then((cs) => { if (!off) setFound(cs); }).catch(() => {}); }, 200);
     return () => { off = true; clearTimeout(t); };
   }, [q]);
-  const phoneAccounts = accounts.filter((a) => (a.network === 'signal' || a.network === 'whatsapp') && a.status.state === 'connected');
-  const [acc, setAcc] = useState(phoneAccounts[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -50,27 +76,34 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
       .sort((a, b) => Number(a.kind !== 'direct') - Number(b.kind !== 'direct') || a.title.localeCompare(b.title, locale))
       .slice(0, 300);
   }, [chats, found, q, bulk]);
-  const looksLikePhone = /^[+0][\d\s\-/()]{6,}$/.test(q.trim());
+  const kind = recipientKind(q);
 
-  const byPhone = async () => {
-    setBusy(true); setErr('');
-    try { const c = await api.startChat(acc, q.trim()); onOpen(c.id); onClose(); }
-    catch (e: any) { setErr(e.message); }
-    finally { setBusy(false); }
-  };
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Neue Nachricht')}>
+      <div ref={modal} tabIndex={-1} className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="newchat-title"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') { e.stopPropagation(); if (view === 'new') backToList(); else onClose(); }
+          else trapTab(e, modal.current);
+        }}>
         <header className="modal-head">
-          <h2>{bulk ? T('Massen-Nachricht') : T('Neue Nachricht')}</h2>
-          <button className={`icon-btn${bulk ? ' on' : ''}`} onClick={() => { setBulk((v) => !v); setErr(''); }} aria-label={T('Massen-Nachricht')} title={T('Eine Nachricht einzeln an mehrere Kontakte')}><Icon name="megaphone" /></button>
+          {view === 'new' && <button className="icon-btn" onClick={backToList} aria-label={T('Zurück')}><Icon name="back" /></button>}
+          <h2 id="newchat-title">{headTitleOf(view, bulk)}</h2>
+          {view === 'list' && <button className={`icon-btn${bulk ? ' on' : ''}`} onClick={() => { setBulk((v) => !v); setErr(''); }} aria-label={T('Massen-Nachricht')} aria-pressed={bulk} title={T('Eine Nachricht einzeln an mehrere Kontakte')}><Icon name="megaphone" /></button>}
           <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
         </header>
+        {view === 'new' ? (
+          <div className="modal-body">
+            <NewRecipient accounts={accounts} initial={prefill} onFound={onFound} onOpen={onOpen} onClose={onClose} />
+          </div>
+        ) : (
         <div className="modal-body newchat">
-          <div className="search">
-            <Icon name="search" size={18} />
-            <input autoFocus autoComplete="off" autoCorrect="off" enterKeyHint="search" placeholder={T('Name, Gruppe oder Telefonnummer')} value={q} onChange={(e) => { setQ(e.target.value); setErr(''); }} />
+          <div className="newchat-bar">
+            <div className="search">
+              <Icon name="search" size={18} />
+              <input ref={searchRef} autoFocus={fresh} autoComplete="off" autoCorrect="off" enterKeyHint="search" aria-label={T('Suchen')} placeholder={T('Name, Gruppe, Nummer oder E-Mail')} value={q} onChange={(e) => { setQ(e.target.value); setErr(''); }} />
+            </div>
+            {!bulk && <button ref={plusRef} className="icon-btn" onClick={() => openForm('', 'plus')} aria-label={T('Neuer Empfänger')} title={T('Neuer Empfänger')}><Icon name="plus" /></button>}
           </div>
           {bulk && (
             <div className="bc-compose">
@@ -90,24 +123,13 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
                 <small className="muted" style={{ flex: 1 }}>{picked.length ? T('{0} Empfänger · jeder bekommt sie einzeln, mit kurzen Pausen (ca. {1} s)', picked.length, Math.round(waSecs)) : T('Wähle unten bis zu {0} Kontakte aus.', MAX_BULK)}</small>
                 <button className="btn primary" disabled={busy || !picked.length || !text.trim() || !!job?.running} onClick={sendBulk}>{busy ? <span className="spinner" /> : T('Senden')}</button>
               </div>
-              {err && <div className="error">{err}</div>}
+              {err && <div className="error" role="alert">{err}</div>}
             </div>
           )}
-          {!bulk && looksLikePhone && (
-            <div className="newchat-phone">
-              {phoneAccounts.length ? (<>
-                <span>{T('An')}{' '}<b>{q.trim()}</b> {T('schreiben über')}</span>
-                <div className="row gap">
-                  {phoneAccounts.length > 1 ? (
-                    <select className="input" value={acc} onChange={(e) => setAcc(e.target.value)}>
-                      {phoneAccounts.map((a) => <option key={a.id} value={a.id}>{NETWORKS[a.network].name}{a.label !== NETWORKS[a.network].name ? ` (${a.label})` : ''}</option>)}
-                    </select>
-                  ) : <span className="pill on">{NETWORKS[phoneAccounts[0].network].name}</span>}
-                  <button className="btn primary" disabled={busy} onClick={byPhone}>{busy ? <span className="spinner" /> : T('Chat öffnen')}</button>
-                </div>
-              </>) : <span className="muted">{T('Über die Nummer geht es bei Signal und WhatsApp. Verbinde zuerst einen der beiden.')}</span>}
-              {err && <div className="error">{err}</div>}
-            </div>
+          {!bulk && kind && (
+            <button ref={hintRef} className="newchat-hint" onClick={() => openForm(q.trim(), 'hint')}>
+              <Icon name="plus" size={18} /><span>{T('An {0} schreiben …', q.trim())}</span>
+            </button>
           )}
           <ul className="chats">
             {list.map((c) => (
@@ -122,9 +144,10 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
                 </button>
               </li>
             ))}
-            {!list.length && !looksLikePhone && <li className="list-empty">{T('Nichts gefunden. Du kannst auch eine Telefonnummer eingeben.')}</li>}
+            {!list.length && !kind && <li className="list-empty">{T('Nichts gefunden. Du kannst auch eine Nummer oder E-Mail-Adresse eingeben.')}</li>}
           </ul>
         </div>
+        )}
       </div>
     </div>
   );

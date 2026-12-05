@@ -3,9 +3,10 @@ import { ImapFlow, type FetchMessageObject } from 'imapflow';
 import nodemailer from 'nodemailer';
 import MailComposer from 'nodemailer/lib/mail-composer/index.js';
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser';
-import type { Adapter, AdapterEvents, Attachment, OutgoingFile } from '../types.js';
+import type { Adapter, AdapterEvents, Attachment, DirectTarget, OutgoingFile, Recipient } from '../types.js';
 import type { AdapterFactory } from '../hub.js';
-import { cleanMailText, htmlToText, normSubject, sanitizeMailHtml, tidyPlainText } from '../mailtext.js';
+import { cleanMailText, htmlToText, normSubject, replyHeaders, sanitizeMailHtml, dropAliases, retitleThread, threadIdFor, threadKey, threadSubject, tidyPlainText } from '../mailtext.js';
+import { cleanSubject, parseRecipient } from '../recipient.js';
 
 /**
  * E-Mail über IMAP (Empfang, IDLE) und SMTP (Senden).
@@ -27,7 +28,8 @@ export interface EmailConfig {
 }
 
 interface Thread { subj: string; peer: string; name: string; replyTo?: string; lastMid?: string; refs: string[]; unseen: number[]; lastTs: number }
-interface Session { boxes: Record<string, { v: string; last: number }>; threads: Record<string, Thread> }
+interface ThreadSnap { peer: string; key: string }
+interface Session { boxes: Record<string, { v: string; last: number }>; threads: Record<string, Thread>; alias?: Record<string, string> }
 
 const h = (s: string, n: number) => createHash('sha1').update(s).digest('hex').slice(0, n);
 const lc = (s?: string | null) => (s ?? '').trim().toLowerCase();
@@ -45,15 +47,21 @@ export class EmailAdapter implements Adapter {
   private saveT: NodeJS.Timeout | null = null;
   private backoff = 5_000;
   private sentPath: string | null = null;
+  /** Threads, die gerade verschoben oder gelöscht werden (Zähler, da beides gleichzeitig angefragt werden kann): retitle wartet nicht, sondern lehnt ab */
+  private readonly busy = new Map<string, number>();
   /** Zuletzt geparste Mails (für Anhänge, damit sie nicht gleich nochmal geladen werden) */
   private cache = new Map<string, { at: number; mail: ParsedMail }>();
 
   constructor(private cfg: EmailConfig, session: string | null, private ev: AdapterEvents) {
     let s: Session | null = null;
     try { s = session ? JSON.parse(session) : null; } catch { /* neu anfangen */ }
-    this.s = s && s.boxes && s.threads ? s : { boxes: {}, threads: {} };
+    this.s = s && s.boxes && s.threads ? s : { boxes: {}, threads: {}, alias: {} };
+    // alias muss ein reines Objekt sein (sonst z. B. aus einer beschädigten Sitzung): ersetzen
+    const al = this.s.alias;
+    if (!al || typeof al !== 'object' || Array.isArray(al)) this.s.alias = {};
   }
 
+  private get alias(): Record<string, string> { return this.s.alias as Record<string, string>; }
   private get me() { return lc(this.cfg.address); }
   private sigs() { return [this.cfg.signature ?? '', ...(this.cfg.hideSignatures ?? [])].filter((x) => x.trim()); }
   private save() {
@@ -161,8 +169,9 @@ export class EmailAdapter implements Adapter {
     if (!peer) return;
     const name = (other?.name || peer.split('@')[0]).trim();
     const subjRaw = mail.subject ?? '';
-    const subj = normSubject(subjRaw) || '(kein Betreff)';
-    const chatRemote = `${peer}|${h(lc(subj), 10)}`;
+    const subj = threadSubject(subjRaw);
+    const own = threadIdFor(this.s.threads, this.alias, peer, subj);
+    const chatRemote = own.id;
     const mid = mail.messageId || `<${m.uid}.${path}@chorus.local>`;
     const remoteId = h(mid, 16);
     const ts = new Date(mail.date ?? m.envelope?.date ?? Date.now()).getTime() || Date.now();
@@ -177,6 +186,7 @@ export class EmailAdapter implements Adapter {
     const isSeen = fromMe || m.flags?.has('\\Seen');
     if (!isSeen && path === 'INBOX' && !t.unseen.includes(m.uid)) t.unseen.push(m.uid);
     this.s.threads[chatRemote] = t;
+    if (own.alias) this.alias[own.alias] = chatRemote;
 
     // HTML zuerst: der Klartext-Teil von Belegen/Newslettern ist oft ein Gerüst aus [Bild-URLs] und (langen Links)
     const fromHtml = mail.html ? htmlToText(mail.html) : '';
@@ -195,13 +205,13 @@ export class EmailAdapter implements Adapter {
     if (atts.length) this.cache.set(`${path}|${m.uid}`, { at: Date.now(), mail });
     if (!text && !atts.length) text = subjRaw || '(leere E-Mail)';
 
-    this.ev.chat({ remoteId: chatRemote, title: subj, kind: 'direct', lastTs: 0, lastText: '', peer: { id: peer, name: t.name } });
+    this.ev.chat({ remoteId: chatRemote, title: t.subj, kind: 'direct', lastTs: 0, lastText: '', peer: { id: peer, name: t.name } });
     this.ev.message({
       chatRemoteId: chatRemote, remoteId, senderId: fromMe ? 'me' : peer, senderName: fromMe ? 'Ich' : t.name, fromMe, ts, text,
       edited: false, deleted: false, attachments: atts, status: fromMe ? 'sent' : 'received', html,
     });
     // Ungelesen genau wie im Postfach (die Zentrale zählt sonst jede neu geladene Mail)
-    this.ev.chat({ remoteId: chatRemote, title: subj, kind: 'direct', lastTs: 0, lastText: '', unread: t.unseen.length, peer: { id: peer, name: t.name } });
+    this.ev.chat({ remoteId: chatRemote, title: t.subj, kind: 'direct', lastTs: 0, lastText: '', unread: t.unseen.length, peer: { id: peer, name: t.name } });
     this.prune();
   }
 
@@ -239,18 +249,19 @@ export class EmailAdapter implements Adapter {
     if (!t) throw new Error('Zu diesem Chat fehlt die Ursprungs-Mail');
     const domain = this.me.split('@')[1] || 'chorus.local';
     const mid = `<${randomUUID()}@${domain}>`;
+    // Antwort an die Reply-To-Adresse nur im laufenden Gespräch (wie jeder Mailclient); die erste Mail geht an die eingetippte Adresse
+    const to = t.lastMid ? t.replyTo || t.peer : t.peer;
     const sig = this.cfg.signature?.trim();
     const opts = {
       from: this.cfg.name ? { name: this.cfg.name, address: this.cfg.address } : this.cfg.address,
-      to: t.replyTo || t.peer, subject: `Re: ${t.subj}`, messageId: mid, date: new Date(),
-      inReplyTo: t.lastMid, references: t.refs.length ? t.refs : undefined,
+      to, ...replyHeaders(t), messageId: mid, date: new Date(),
       text: sig ? `${text}\n\n-- \n${sig}` : text,
       attachments: files.map((f) => ({ filename: f.name, content: f.data, contentType: f.mime })),
     };
     const raw = await new MailComposer(opts).compile().build();
     const port = this.cfg.smtpPort ?? 465;
     const tr = nodemailer.createTransport({ host: this.cfg.smtpHost, port, secure: port === 465, auth: { user: this.cfg.user || this.cfg.address, pass: this.cfg.password } });
-    try { await tr.sendMail({ envelope: { from: this.cfg.address, to: [t.replyTo || t.peer] }, raw }); }
+    try { await tr.sendMail({ envelope: { from: this.cfg.address, to: [to] }, raw }); }
     catch (e: any) { throw new Error(`E-Mail nicht gesendet: ${e?.response || e?.message || e}`); }
     finally { tr.close(); }
     t.lastMid = mid; t.refs = [...t.refs, mid].slice(-10); t.lastTs = Date.now();
@@ -272,6 +283,55 @@ export class EmailAdapter implements Adapter {
       // Posteingang wieder öffnen, damit IDLE weiterläuft
       const l2 = await c.getMailboxLock('INBOX'); l2.release();
     });
+  }
+
+  // ---------- Neue Mail an eine Adresse ----------
+  /** Neuen Chat (Betreff mit Gegenüber) anlegen; die erste Mail schreibt man danach im Composer */
+  async startDirect(r: Recipient, opts?: { subject?: string }): Promise<DirectTarget> {
+    if (r.kind !== 'email') throw Object.assign(new Error('Dieses Konto kann nur an E-Mail-Adressen schreiben.'), { statusCode: 400 });
+    // Der Empfänger wird hier noch einmal geprüft (Schutz vor Kopfzeilen-Einschleusung bei direktem Aufruf)
+    const p = parseRecipient(r.value);
+    if (!p.ok || p.kind !== 'email') throw Object.assign(new Error('Dieses Konto kann nur an E-Mail-Adressen schreiben.'), { statusCode: 400 });
+    const peer = p.value;
+    if (peer === this.me) throw Object.assign(new Error('Das ist die eigene Adresse dieses Kontos.'), { statusCode: 400 });
+    const subj = this.cleanSubj(opts?.subject);
+    // Gibt es den Thread schon, ist es dasselbe Gespräch: hat er Mails, gilt beim Senden die Antwort-Logik (replyTo), siehe send()
+    const own = threadIdFor(this.s.threads, this.alias, peer, subj);
+    const key = own.id;
+    // Der Owner wird gerade gelöscht oder verschoben: nicht zurückgeben, sonst verschwindet der Chat unter dem Nutzer
+    if (this.busy.has(key)) throw Object.assign(new Error('Der Chat wird gerade verschoben oder gelöscht.'), { statusCode: 409 });
+    const t = this.s.threads[key] ?? { subj, peer, name: this.nameOf(peer), refs: [], unseen: [], lastTs: 0 };
+    this.s.threads[key] = t;
+    if (own.alias) this.alias[own.alias] = key;
+    this.saveNow();
+    return { remoteId: key, title: t.subj, peer: { id: peer, name: t.name } };
+  }
+
+  /** Betreff ändern, solange noch keine Mail gesendet wurde. Die Chat-ID bleibt gleich; Mails zum neuen Betreff laufen über einen Alias in diesen Chat */
+  async retitle(chatRemote: string, subject: string): Promise<DirectTarget> {
+    const t = this.s.threads[chatRemote];
+    if (!t) throw Object.assign(new Error('Chat nicht gefunden'), { statusCode: 404 });
+    if (this.busy.has(chatRemote)) throw Object.assign(new Error('Der Chat wird gerade verschoben oder gelöscht.'), { statusCode: 409 });
+    if (t.lastMid) throw Object.assign(new Error('Der Betreff lässt sich nach dem ersten Senden nicht mehr ändern.'), { statusCode: 409 });
+    const subj = this.cleanSubj(subject);
+    if (!retitleThread(this.s.threads, this.alias, chatRemote, subj)) throw Object.assign(new Error('Zu diesem Betreff gibt es mit diesem Kontakt schon einen Chat.'), { statusCode: 409 });
+    this.saveNow();
+    return { remoteId: chatRemote, title: t.subj, peer: { id: t.peer, name: t.name } };
+  }
+
+  private cleanSubj(raw?: string): string {
+    const s = normSubject(cleanSubject(raw));
+    if (!s) throw Object.assign(new Error('Bitte einen Betreff eingeben.'), { statusCode: 400 });
+    return s;
+  }
+  /** Name des Gegenübers, falls schon von früheren Mails bekannt */
+  private nameOf(peer: string): string {
+    return Object.values(this.s.threads).find((t) => t.peer === peer)?.name || peer.split('@')[0];
+  }
+  /** Sitzung sofort sichern (ein neuer, noch leerer Chat steht sonst nur im Speicher) */
+  private saveNow() {
+    if (this.saveT) { clearTimeout(this.saveT); this.saveT = null; }
+    this.ev.saveSession(JSON.stringify(this.s));
   }
 
   sendText(chatRemote: string, text: string) { return this.send(chatRemote, text, []); }
@@ -311,28 +371,28 @@ export class EmailAdapter implements Adapter {
   }
 
   /** UIDs der Mails dieses Chats in einem Ordner (Absender bzw. Empfänger + Betreff) */
-  private async uidsIn(path: string, chatRemote: string): Promise<number[]> {
+  private async uidsIn(path: string, snap: ThreadSnap | null): Promise<number[]> {
     const c = this.imap!;
-    const peer = chatRemote.split('|')[0];
-    const key = chatRemote.split('|')[1];
+    if (!snap) return [];
+    const { peer, key } = snap;
     const sent = path === this.sentPath;
     const found = (await c.search(sent ? { to: peer } : { from: peer }, { uid: true })) || [];
     if (!found.length) return [];
     const out: number[] = [];
     for await (const m of c.fetch(found.join(','), { uid: true, envelope: true }, { uid: true })) {
-      if (h(lc(normSubject(m.envelope?.subject) || '(kein Betreff)'), 10) === key) out.push(m.uid);
+      if (threadKey(peer, m.envelope?.subject) === key) out.push(m.uid);
     }
     return out;
   }
 
-  private async moveThread(chatRemote: string, from: string[], to: string | null) {
+  private async moveThread(snap: ThreadSnap | null, from: string[], to: string | null) {
     const c = this.imap; if (!c) throw new Error('E-Mail ist nicht verbunden');
     for (const path of from) {
       if (!path || path === to) continue;
       const lock = await c.getMailboxLock(path).catch(() => null);
       if (!lock) continue;
       try {
-        const uids = await this.uidsIn(path, chatRemote);
+        const uids = await this.uidsIn(path, snap);
         if (!uids.length) continue;
         if (to) await c.messageMove(uids.join(','), to, { uid: true });
         else await c.messageDelete(uids.join(','), { uid: true });
@@ -341,34 +401,54 @@ export class EmailAdapter implements Adapter {
     const l2 = await c.getMailboxLock('INBOX'); l2.release();
   }
 
+  /** Stand des Threads zu Beginn: gesucht wird nur, was dazu passt, auch wenn der Thread zwischendurch umbenannt wird */
+  private snapshot(chatRemote: string): ThreadSnap | null {
+    const t = Object.hasOwn(this.s.threads, chatRemote) ? this.s.threads[chatRemote] : undefined;
+    return t ? { peer: t.peer, key: threadKey(t.peer, t.subj) } : null;
+  }
+  /** Thread für die Dauer von fn als belegt markieren (vor dem ersten await, damit retitle nicht dazwischenkommt) */
+  private async exclusive<T>(chatRemote: string, fn: (snap: ThreadSnap | null) => Promise<T>): Promise<T> {
+    const snap = this.snapshot(chatRemote);
+    this.busy.set(chatRemote, (this.busy.get(chatRemote) ?? 0) + 1);
+    try { return await fn(snap); }
+    finally {
+      const n = (this.busy.get(chatRemote) ?? 1) - 1;
+      if (n > 0) this.busy.set(chatRemote, n); else this.busy.delete(chatRemote);
+    }
+  }
+
   archiveChat(chatRemote: string, archived: boolean) {
-    return this.queue(async () => {
+    return this.exclusive(chatRemote, (snap) => this.queue(async () => {
       if (!this.imap) throw new Error('E-Mail ist nicht verbunden');
       const arch = await this.folder('archive');
-      if (archived) await this.moveThread(chatRemote, ['INBOX'], arch);
+      if (archived) await this.moveThread(snap, ['INBOX'], arch);
       else if (arch) {
-        await this.moveThread(chatRemote, [arch], 'INBOX');
+        await this.moveThread(snap, [arch], 'INBOX');
       }
       const t = this.s.threads[chatRemote]; if (t) { t.unseen = []; this.save(); }
-    });
+    }));
   }
 
   deleteChat(chatRemote: string) {
-    return this.queue(async () => {
+    return this.exclusive(chatRemote, (snap) => this.queue(async () => {
       if (!this.imap) throw new Error('E-Mail ist nicht verbunden');
       const trash = await this.folder('trash');
       const arch = await this.folder('archive').catch(() => null);
-      await this.moveThread(chatRemote, ['INBOX', arch ?? '', this.sentPath ?? ''], trash);
+      await this.moveThread(snap, ['INBOX', arch ?? '', this.sentPath ?? ''], trash);
       delete this.s.threads[chatRemote];
+      dropAliases(this.alias, chatRemote);
       this.save();
-    });
+    }));
   }
 
   async react() { throw new Error('Reaktionen gibt es bei E-Mails nicht'); }
   async edit() { throw new Error('Gesendete E-Mails lassen sich nicht bearbeiten'); }
   async delete(_c: string, _r: string, forEveryone: boolean) { if (forEveryone) throw new Error('Gesendete E-Mails lassen sich nicht zurückholen'); }
   async loadHistory() {}
-  async contactInfo(chatRemote: string) { return { username: chatRemote.split('|')[0], noAvatar: true }; }
+  async contactInfo(chatRemote: string) {
+    const t = Object.hasOwn(this.s.threads, chatRemote) ? this.s.threads[chatRemote] : undefined;
+    return { username: t?.peer ?? chatRemote.split('|')[0], noAvatar: true };
+  }
   async resync() { await this.syncAll(); }
   async stop() {
     this.stopped = true;

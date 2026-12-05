@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from './db.js';
 import { toOggOpusTimed } from './audio.js';
-import type { Account, AccountStatus, Adapter, AdapterEvents, Attachment, Network, OutgoingFile, Message, Chat, Poll, PollVote, NewPoll } from './types.js';
+import type { Account, AccountStatus, Adapter, AdapterEvents, Attachment, Network, OutgoingFile, Message, Chat, Poll, PollVote, NewPoll, Recipient, RecipientKind, DirectTarget } from './types.js';
+import { cleanSubject, compatible, emailOfChat, parseRecipient, phoneOfChat, recipientErrorText, recipientText, usernameOfChat } from './recipient.js';
+import { normSubject } from './mailtext.js';
 
 export type AdapterFactory = (opts: {
   accountId: string;
@@ -23,6 +25,30 @@ export type HubEvent =
   | { type: 'planned'; items: import('./planner.js').Planned[] }
   | { type: 'reminder'; item: import('./planner.js').Planned; chat: Chat | null }
   | { type: 'broadcast'; job: BroadcastJob };
+
+/** Fehler mit HTTP-Status, den die Route unverändert an die Oberfläche weitergibt */
+const fail = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
+
+/** Absender-Möglichkeit für einen Kontakt: ein vorhandener Chat (chatId) oder eine neue Unterhaltung an `to` (so wie parseRecipient sie einliest) */
+export interface SenderOption {
+  accountId: string;
+  network: Network;
+  chatId?: string;
+  to?: string;
+  title?: string;
+  needsSubject?: boolean;
+  connected: boolean;
+}
+
+/** Warum eine Empfängerart zu einem Konto nicht passt */
+function mismatchText(network: Network, kind: RecipientKind): string {
+  if (network === 'notes') return 'Über dieses Konto lassen sich keine Nachrichten an andere schreiben.';
+  if (kind === 'email') return 'An eine E-Mail-Adresse lässt sich nur über ein E-Mail-Konto schreiben.';
+  if (kind === 'username') return 'Einen @Benutzernamen gibt es nur bei Telegram.';
+  return 'An eine Telefonnummer lässt sich nur über WhatsApp, Signal oder Telegram schreiben.';
+}
+const isMailChat = (c: Chat) => c.network === 'email' || (c.network === 'demo' && !!c.peer);
+const isLinkable = (c: Chat) => c.kind === 'direct' || c.kind === 'group';
 
 /** Massen-Nachricht: Fortschritt (geht live an alle Geräte) */
 export interface BroadcastJob { id: string; total: number; done: number; failed: number; running: boolean; current?: string | null }
@@ -49,6 +75,16 @@ const NOTIFY_MAX_AGE = 30 * 60_000;
 
 export class Hub {
   private adapters = new Map<string, Adapter>();
+  /** Laufende Sendungen je Chat, auch deren Vorarbeit (Umbenennen des Betreffs wartet darauf) */
+  private sending = new Map<string, number>();
+  private acquire(chatId: string) { this.sending.set(chatId, (this.sending.get(chatId) ?? 0) + 1); }
+  private release(chatId: string) { const n = (this.sending.get(chatId) ?? 1) - 1; if (n > 0) this.sending.set(chatId, n); else this.sending.delete(chatId); }
+  /** Den Chat für die Dauer von fn reservieren. Verschachteltes Halten ist erlaubt. Wer vor dem Senden etwas awaited
+   *  (Übersetzen, Konvertieren, Herunterladen), umschließt den ganzen Ablauf damit. */
+  async hold<T>(chatId: string, fn: () => Promise<T>): Promise<T> {
+    this.acquire(chatId);
+    try { return await fn(); } finally { this.release(chatId); }
+  }
   private sessionHash = new Map<string, string>();
   private statuses = new Map<string, AccountStatus>();
   private subscribers = new Set<(e: HubEvent) => void>();
@@ -303,7 +339,7 @@ export class Hub {
 
   private chatOrThrow(chatId: string): Chat {
     const c = this.store.getChat(chatId);
-    if (!c) throw new Error('Chat nicht gefunden');
+    if (!c) throw fail(404, 'Chat nicht gefunden');
     return c;
   }
 
@@ -339,6 +375,8 @@ export class Hub {
         this.fire(this.own, chat, m2);
         return m2;
       }
+      // Zwischendurch verworfen, vom Adapter aber doch gesendet
+      console.warn(`[${chat.network}] verworfene Nachricht wurde trotzdem gesendet`);
       return null;
     } catch (e: any) {
       const error = String(e?.message ?? e).slice(0, 300);
@@ -356,6 +394,9 @@ export class Hub {
   async retry(messageId: string): Promise<Message | null> {
     const msg = this.store.getMessage(messageId);
     if (!msg || !msg.fromMe || msg.status !== 'failed' || !msg.remoteId.startsWith('local-')) throw Object.assign(new Error('Nachricht kann nicht erneut gesendet werden'), { statusCode: 400 });
+    return this.hold(msg.chatId, () => this.retryNow(msg));
+  }
+  private async retryNow(msg: Message): Promise<Message | null> {
     const chat = this.chatOrThrow(msg.chatId);
     const a = this.adapterFor(chat);
     let send: () => Promise<string>;
@@ -383,15 +424,25 @@ export class Hub {
     this.emit({ type: 'message_removed', id: msg.id, chatId: msg.chatId });
   }
 
-  async sendText(chatId: string, text: string, replyTo?: string | null) {
-    const chat = this.chatOrThrow(chatId);
-    const a = this.adapterFor(chat);
-    const tmp = this.pending(chat, text, replyTo, []);
-    const mentions = this.mentionsIn(chat, text);
-    return this.finish(chat, tmp, () => a.sendText(chat.remoteId, text, replyTo, mentions));
+  sendText(chatId: string, text: string, replyTo?: string | null) {
+    return this.hold(chatId, async () => {
+      const chat = this.chatOrThrow(chatId);
+      const a = this.adapterFor(chat);
+      const tmp = this.pending(chat, text, replyTo, []);
+      const mentions = this.mentionsIn(chat, text);
+      return this.finish(chat, tmp, () => a.sendText(chat.remoteId, text, replyTo, mentions));
+    });
   }
 
-  async sendFile(chatId: string, file: OutgoingFile, caption?: string, replyTo?: string | null) {
+  sendFile(chatId: string, file: OutgoingFile, caption?: string, replyTo?: string | null) {
+    // Die Reservierung gilt bis done erledigt ist (done fängt Fehler selbst ab, es entsteht keine unbehandelte Ablehnung)
+    this.acquire(chatId);
+    return this.sendFileNow(chatId, file, caption, replyTo).then(
+      (r) => { void r.done.finally(() => this.release(chatId)); return r; },
+      (e) => { this.release(chatId); throw e; },
+    );
+  }
+  private async sendFileNow(chatId: string, file: OutgoingFile, caption?: string, replyTo?: string | null) {
     const chat = this.chatOrThrow(chatId);
     const a = this.adapterFor(chat);
     if (file.voice) {
@@ -434,7 +485,10 @@ export class Hub {
   }
 
   /** Umfrage senden (Telegram, WhatsApp, Signal) */
-  async sendPoll(chatId: string, p: NewPoll) {
+  sendPoll(chatId: string, p: NewPoll) {
+    return this.hold(chatId, () => this.sendPollNow(chatId, p));
+  }
+  private async sendPollNow(chatId: string, p: NewPoll) {
     const chat = this.chatOrThrow(chatId);
     const a = this.adapterFor(chat);
     if (!a.sendPoll) throw Object.assign(new Error('Umfragen gibt es bei diesem Messenger nicht'), { statusCode: 400 });
@@ -788,21 +842,168 @@ export class Hub {
     return c;
   }
 
-  /** Neuen Chat per Telefonnummer anlegen (Signal, WhatsApp) */
-  async startChat(accountId: string, phoneRaw: string): Promise<Chat> {
-    let phone = phoneRaw.replace(/[\s\-\/()]/g, '');
-    if (phone.startsWith('00')) phone = '+' + phone.slice(2);
-    else if (phone.startsWith('0')) phone = '+49' + phone.slice(1);
-    if (!/^\+\d{7,15}$/.test(phone)) throw Object.assign(new Error('Bitte die Nummer mit Ländervorwahl eingeben, z. B. +49 170 1234567.'), { statusCode: 400 });
+  /** Neuen Einzelchat beginnen: Telefonnummer (Signal, WhatsApp, Telegram), @Benutzername (Telegram) oder E-Mail-Adresse (mit Betreff) */
+  async startDirect(accountId: string, toRaw: unknown, opts: { subject?: unknown } = {}): Promise<Chat> {
+    const row = this.store.getAccountRow(accountId);
+    if (!row) throw fail(404, 'Konto nicht gefunden');
+    const p = parseRecipient(toRaw);
+    if (!p.ok) throw fail(400, recipientErrorText(p.code));
+    return this.openDirect(row, { kind: p.kind, value: p.value }, opts.subject);
+  }
+
+  private async openDirect(row: { id: string; network: Network }, r: Recipient, subjectRaw?: unknown): Promise<Chat> {
+    const accountId = row.id;
+    if (!compatible(row.network, r.kind)) throw fail(400, mismatchText(row.network, r.kind));
+    let subject: string | undefined;
+    if (r.kind === 'email') {
+      subject = normSubject(cleanSubject(subjectRaw));
+      if (!subject) throw fail(400, 'Bitte einen Betreff eingeben.');
+      if (this.selfOf(accountId)?.trim().toLowerCase() === r.value) throw fail(400, 'Das ist die eigene Adresse dieses Kontos.');
+    }
     const a = this.adapters.get(accountId);
-    if (!a) throw new Error('Konto ist nicht verbunden');
-    if (!a.resolvePhone) throw Object.assign(new Error('Bei diesem Messenger geht das nicht über die Nummer. Suche den Kontakt in der Liste.'), { statusCode: 400 });
-    const { remoteId, title } = await a.resolvePhone(phone);
-    const row = this.store.getAccountRow(accountId)!;
-    const existing = this.store.getChat(`${accountId}:${remoteId}`);
-    const chat = existing ?? this.store.upsertChat({ accountId, network: row.network, remoteId, title, kind: 'direct', lastTs: 0, lastText: '' });
+    if (!a || this.statuses.get(accountId)?.state !== 'connected') throw fail(409, 'Dieses Konto ist gerade nicht verbunden.');
+    if (!a.startDirect) throw fail(400, 'Bei diesem Konto lässt sich kein neuer Chat beginnen.');
+    let target: DirectTarget;
+    try { target = await a.startDirect(r, { subject }); }
+    catch (e: any) { throw this.adapterError(row.network, e, 'Der Chat konnte nicht geöffnet werden. Bitte später noch einmal versuchen.'); }
+    const existing = this.store.getChat(`${accountId}:${target.remoteId}`)
+      ?? (r.kind === 'phone' ? this.findDirectByPhone(accountId, r.value) : null);
+    const chat = existing ?? this.store.upsertChat({
+      accountId, network: row.network, remoteId: target.remoteId, title: target.title, kind: 'direct', lastTs: 0, lastText: '',
+      ...(target.peer ? { peer: target.peer } : {}),
+    });
     this.emit({ type: 'chat', chat });
     return chat;
+  }
+
+  /** Adapterfehler mit eigenem Status unverändert weitergeben, alle anderen als 502 (ohne Empfänger im Text und im Log) */
+  private adapterError(network: Network, e: any, fallback: string): Error {
+    const code = e?.statusCode;
+    if (Number.isInteger(code) && code >= 400 && code < 600) return e;
+    // Nur Kennungen mit mindestens einem Buchstaben loggen (reine Zahlen könnten eine Nummer sein), nie e.message
+    const tag = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && /^(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9_]{1,60}$/.test(String(v)) ? String(v) : '-';
+    const tg = /^(?=[^A-Z]*[A-Z])[A-Z0-9_]{2,60}$/.test(String(e?.errorMessage)) ? String(e.errorMessage) : '-';
+    console.error(`[${network}] ${fallback} (${tag(e?.name)}, code ${tag(e?.code)}, ${tg})`);
+    return fail(502, fallback);
+  }
+
+  /** Vorhandener Einzelchat des Kontos mit dieser Nummer (z. B. Signal-UUID oder WhatsApp-LID mit bekannter Nummer) */
+  private findDirectByPhone(accountId: string, phone: string): Chat | null {
+    const hit = this.store.directChatsOf(accountId).find((c) => phoneOfChat(c) === phone);
+    return hit ? this.store.getChat(hit.id) : null;
+  }
+
+  /** Betreff einer E-Mail ändern, solange noch nichts gesendet wurde. Die Chat-ID bleibt dabei gleich */
+  async renameSubject(chatId: string, subjectRaw: unknown): Promise<Chat> {
+    const chat = this.chatOrThrow(chatId);
+    if (!isMailChat(chat)) throw fail(400, 'Nur bei E-Mails lässt sich der Betreff ändern.');
+    const subject = normSubject(cleanSubject(subjectRaw));
+    if (!subject) throw fail(400, 'Bitte einen Betreff eingeben.');
+    this.assertRenamable(chat.id);
+    const a = this.adapters.get(chat.accountId);
+    if (!a || this.statuses.get(chat.accountId)?.state !== 'connected') throw fail(409, 'Dieses Konto ist gerade nicht verbunden.');
+    if (!a.retitle) throw fail(400, 'Bei diesem Konto lässt sich der Betreff nicht ändern.');
+    let target: DirectTarget;
+    try { target = await a.retitle(chat.remoteId, subject); }
+    catch (e: any) { throw this.adapterError(chat.network, e, 'Der Betreff konnte nicht geändert werden. Bitte später noch einmal versuchen.'); }
+    // Die remoteId muss gleich bleiben; alles andere ist ein Fehler im Adapter und ändert nichts
+    if (target.remoteId !== chat.remoteId) { console.error(`[${chat.network}] retitle lieferte eine andere Chat-ID`); throw fail(500, 'Der Betreff konnte nicht geändert werden.'); }
+    // Der Adapter führt den neuen Betreff jetzt schon: den Titel immer nachziehen (aktuellen Stand lesen, falls der Chat inzwischen weiterlief),
+    // damit der Store nie einen anderen Betreff zeigt. Erst danach entscheidet die Prüfung, was der Aufrufer als Antwort bekommt
+    const cur = this.store.getChat(chat.id);
+    if (cur) {
+      const peer = target.peer ?? cur.peer ?? undefined;
+      const out = this.store.upsertChat({ accountId: cur.accountId, network: cur.network, remoteId: cur.remoteId, title: target.title, kind: cur.kind, lastTs: cur.lastTs, lastText: cur.lastText, ...(peer ? { peer } : {}) });
+      this.emit({ type: 'chat', chat: out });
+    }
+    this.assertRenamable(chat.id);
+    return this.store.getChat(chat.id)!;
+  }
+
+  private subjectLocked() { return fail(409, 'Der Betreff lässt sich nach dem ersten Senden nicht mehr ändern.'); }
+  /** Der Betreff ist nur änderbar, solange der Chat existiert, leer ist und nichts gesendet wird */
+  private assertRenamable(chatId: string) {
+    if (!this.store.getChat(chatId)) throw fail(404, 'Chat nicht gefunden');
+    if (this.store.oldestMessage(chatId) || this.sending.get(chatId)) throw this.subjectLocked();
+  }
+
+  /** Chats desselben Kontakts (zusammengeführt) samt diesem */
+  private groupOf(chat: Chat): Chat[] {
+    if (!chat.link) return [chat];
+    return this.store.linkedIds(chat.link).map((id) => this.store.getChat(id)).filter((c): c is Chat => !!c);
+  }
+
+  /** Passende Adresse des Kontakts für ein Konto: Nummer, @Benutzername oder E-Mail, soweit bekannt und für das Netz geeignet */
+  private addressFor(group: Chat[], network: Network): Recipient | null {
+    const known: Recipient[] = [];
+    for (const c of group) {
+      const phone = phoneOfChat(c); if (phone) known.push({ kind: 'phone', value: phone });
+      const user = usernameOfChat(c); if (user) known.push({ kind: 'username', value: user });
+      const mail = isMailChat(c) ? emailOfChat(c) : null; if (mail) known.push({ kind: 'email', value: mail });
+    }
+    for (const kind of ['phone', 'username', 'email'] as const) {
+      const hit = known.find((k) => k.kind === kind);
+      if (hit && compatible(network, kind)) return hit;
+    }
+    return null;
+  }
+
+  private directOrThrow(chatId: string): Chat {
+    const chat = this.chatOrThrow(chatId);
+    if (chat.kind !== 'direct') throw fail(400, 'Den Absender kann man nur in Einzelchats wählen.');
+    return chat;
+  }
+
+  /** Mögliche Absender (Konten) für einen Kontakt, dazu ein Betreff-Vorschlag für neue E-Mails */
+  senderOptions(chatId: string): { options: SenderOption[]; subject: string } {
+    const chat = this.directOrThrow(chatId);
+    const group = this.groupOf(chat);
+    const options: SenderOption[] = [];
+    for (const acc of this.accounts()) {
+      if (acc.network === 'notes') continue;
+      const connected = acc.status.state === 'connected';
+      const mine = group.filter((c) => c.accountId === acc.id).sort((x, y) => y.lastTs - x.lastTs)[0];
+      if (mine) { options.push({ accountId: acc.id, network: acc.network, chatId: mine.id, title: mine.netTitle ?? mine.title, connected }); continue; }
+      const to = this.addressFor(group, acc.network);
+      if (to) options.push({ accountId: acc.id, network: acc.network, to: recipientText(to), needsSubject: to.kind === 'email', connected });
+    }
+    const newestMail = group.filter(isMailChat).sort((x, y) => y.lastTs - x.lastTs)[0];
+    return { options, subject: newestMail ? newestMail.netTitle ?? newestMail.title : '' };
+  }
+
+  /** Über ein anderes Konto schreiben: vorhandenen Chat des Kontakts wählen oder dort einen neuen beginnen und verknüpfen */
+  async sendFrom(chatId: string, accountId: string, subject?: unknown): Promise<Chat[]> {
+    const chat = this.directOrThrow(chatId);
+    const row = this.store.getAccountRow(accountId);
+    if (!row || row.network === 'notes') throw fail(404, 'Konto nicht gefunden');
+    const group = this.groupOf(chat);
+    let target = group.filter((c) => c.accountId === accountId).sort((x, y) => y.lastTs - x.lastTs)[0];
+    if (!target) {
+      const to = this.addressFor(group, row.network);
+      if (!to) throw fail(422, 'Für diesen Kontakt ist bei diesem Konto keine passende Nummer oder Adresse bekannt.');
+      target = await this.openDirect(row, to, subject);
+    }
+    // Ohne Verknüpfung gibt es nichts zu wählen: der Chat selbst ist schon das Ziel
+    if (target.id === chat.id && !chat.link) return [chat];
+    const out = target.id === chat.id ? group : this.linkChats(chat.id, target.id);
+    const link = out[0]?.link;
+    if (link) this.store.setSendVia(link, target.id);
+    const fresh = (link ? this.store.linkedIds(link) : out.map((c) => c.id)).map((id) => this.store.getChat(id)).filter((c): c is Chat => !!c);
+    for (const c of fresh) this.emit({ type: 'chat', chat: c });
+    return fresh;
+  }
+
+  /** Zwei Chats zu einem Kontakt zusammenführen (Einzelchat mit Einzelchat, Gruppe mit Gruppe) */
+  linkChats(aId: string, bId: string): Chat[] {
+    const a = this.store.getChat(aId), b = this.store.getChat(bId);
+    if (!a || !b || a.id === b.id) throw fail(404, 'Chat nicht gefunden');
+    if (!isLinkable(a) || a.kind !== b.kind) throw fail(400, 'Nur Einzelchats mit Einzelchats und Gruppen mit Gruppen lassen sich zusammenführen.');
+    const link = a.link || b.link || randomUUID().slice(0, 12);
+    // Hatte b schon eine eigene Gruppe, die ganze Gruppe mitnehmen
+    for (const id of [a.id, b.id, ...(b.link && b.link !== link ? this.store.linkedIds(b.link) : [])]) this.store.setLink(id, link);
+    const out = this.store.linkedIds(link).map((id) => this.store.getChat(id)!);
+    for (const c of out) this.emit({ type: 'chat', chat: c });
+    return out;
   }
 
   async loadHistory(chatId: string) {

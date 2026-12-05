@@ -47,7 +47,11 @@ export class Planner {
     return it;
   }
   /** Eintrag zurücklegen (z. B. wenn „Jetzt senden“ scheiterte, bevor die Nachricht im Chat stand) */
-  restore(p: Planned, error: string) { if (!this.list().some((x) => x.id === p.id)) this.save([...this.list(), { ...p, error }]); }
+  restore(p: Planned, error: string) {
+    // Gibt es den Chat nicht mehr, wäre der Eintrag tot: verwerfen
+    if (!this.hub.store.getChat(p.chatId)) return;
+    if (!this.list().some((x) => x.id === p.id)) this.save([...this.list(), { ...p, error }]);
+  }
   remove(id: string) { this.save(this.list().filter((x) => x.id !== id)); }
 
   private async tick() {
@@ -55,7 +59,10 @@ export class Planner {
     this.running = true;
     try {
       const now = Date.now();
-      for (const it of this.list().filter((x) => (x.retryAt ?? x.at) <= now && !x.error)) {
+      for (const due of this.list().filter((x) => (x.retryAt ?? x.at) <= now && !x.error)) {
+        // Direkt vor der Ausführung neu laden: der Eintrag kann inzwischen weg sein oder auf einen anderen Chat zeigen
+        const it = this.list().find((x) => x.id === due.id);
+        if (!it || it.error || (it.retryAt ?? it.at) > Date.now()) continue;
         if (it.kind === 'remind') {
           this.remove(it.id);
           const chat = this.hub.store.getChat(it.chatId);
@@ -65,7 +72,8 @@ export class Planner {
         } else {
           try {
             if (!this.sendFn) throw new Error('Senden nicht bereit');
-            await this.sendFn(it);
+            const send = this.sendFn;
+            await this.hub.hold(it.chatId, () => send(it));
             this.remove(it.id);
           } catch (e: any) {
             // Nicht verbunden o. Ä.: nach 2 Minuten erneut versuchen, nach 6 Stunden aufgeben und anzeigen
