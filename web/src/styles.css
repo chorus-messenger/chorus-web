@@ -1192,7 +1192,6 @@ input.switch:checked::after { left: 2px; transform: translateX(20px); }
 .voice-summary { margin-top: 6px; font-size: 13px; line-height: 1.4; font-weight: 600; display: flex; gap: 4px; }
 .voice-summary .icon { flex: none; margin-top: 2px; }
 .transcribe-row { display: flex; flex-wrap: wrap; gap: 0 12px; }
-.detect-btn { display: flex; }
 .organize-sheet .org-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 12px; border-radius: 14px; background: var(--bg-2); }
 .organize-sheet .org-card > .btn { align-self: flex-start; }
 .organize-sheet .row { display: flex; gap: 8px; align-items: center; }
