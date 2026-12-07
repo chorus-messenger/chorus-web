@@ -214,7 +214,6 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
   const openMenu = useCallback((mm: Message, p: { x: number; y: number }) => setMenu({ m: mm, ...p }), []);
   const transcribe = useCallback((m: Message) => api.ai.transcribe(m.id).then(() => {}).catch((e: any) => flash(e.message ?? T('Fehler'))), []);
   const summarizeVoice = useCallback((m: Message) => api.ai.voiceSummary(m.id).then(() => {}).catch((e: any) => flash(e.message ?? T('Fehler'))), []);
-  const detect = useCallback((m: Message) => setOrganizeFor(m), []);
   const catchUp = async () => {
     if (!missed || missed.busy) return;
     if (!chat.aiEnabled) {
@@ -397,8 +396,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
               reminder={reminders.get(m.id)} trLang={tr?.langName ? adjLang(tr.langName) : null}
               onAction={openMenu} onReact={react} onJump={jump} onSwipe={swipe} onReactions={showReactions}
               onTranscribe={canTranscribe ? transcribe : undefined}
-              onSummarize={ai?.features.text ? summarizeVoice : undefined}
-              onDetect={ai?.features.text && ai.detectHints !== false ? detect : undefined} />
+              onSummarize={ai?.features.text ? summarizeVoice : undefined} />
           </Fragment>
         ))}
         {pending.map((o) => <PendingBubble key={o.id} o={o} />)}
