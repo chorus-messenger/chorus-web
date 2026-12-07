@@ -15,7 +15,6 @@ import { T, lang, locale } from '../i18n';
 import { BigEmoji } from './AnimEmoji';
 import { cachedPreview, linkPreviewsOn, loadPreview, youtubeId } from '../linkPreview';
 import type { LinkPreview } from '../api';
-import { hintOf } from '../detect';
 
 const ATT_ICON = { image: '📷', video: '🎬', audio: '🎵', voice: '🎤', file: '📎', sticker: '' } as const;
 
@@ -32,7 +31,7 @@ export function previewOf(m: Message): string {
 /** Wischweg, ab dem eine Blase beim Loslassen auslöst */
 const SWIPE = 56;
 
-export const MessageBubble = memo(function MessageBubble({ m, album, group, showName, senderAvatar, replied, onAction, onReact, onJump, onSwipe, onReactions, onTranscribe, onSummarize, onDetect, reminder, trLang }: {
+export const MessageBubble = memo(function MessageBubble({ m, album, group, showName, senderAvatar, replied, onAction, onReact, onJump, onSwipe, onReactions, onTranscribe, onSummarize, reminder, trLang }: {
   m: Message; group: boolean; showName: boolean; replied?: Message | null;
   /** Mehrere kurz nacheinander geschickte Foto-Nachrichten desselben Absenders, als eine Blase gezeigt (m = erste) */
   album?: Message[];
@@ -54,7 +53,6 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
   /** Sprachnachricht in einem Satz (transkribiert bei Bedarf vorher) */
   onSummarize?: (m: Message) => Promise<void>;
   /** Dezenter Hinweis „Termin/Aufgabe/Einkauf“ (lokal erkannt), Tipp öffnet das Erkennen */
-  onDetect?: (m: Message) => void;
 }) {
   const press = useRef<number | null>(null);
   const [showHist, setShowHist] = useState(false);
@@ -157,7 +155,6 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
             {m.text && (big ? <BigEmoji text={m.text} /> : <div className="text">{linkify(m.text)}</div>)}
             {m.text && !big && !m.attachments.length && !m.html && <LinkCard text={m.text} />}
           </>}
-          {onDetect && <DetectHint m={m} onDetect={onDetect} />}
           {m.html && <button className="mail-orig" onClick={() => openMail(m)}><Icon name="file" size={14} />{T('Original-E-Mail ansehen')}</button>}
           {m.translation && (() => {
             // Eigene, übersetzt gesendete Nachricht: darunter steht das deutsche Original. Sonst die deutsche Übersetzung.
@@ -218,14 +215,6 @@ function Transcript({ m, onTranscribe, onSummarize }: { m: Message; onTranscribe
       </button>}
     </div>}
   </>);
-}
-
-const HINT_LABEL = { event: () => T('Termin eintragen'), task: () => T('Als Aufgabe'), shop: () => T('Auf die Einkaufsliste') };
-const HINT_ICON = { event: '📅', task: '✅', shop: '🛒' };
-function DetectHint({ m, onDetect }: { m: Message; onDetect: (m: Message) => void }) {
-  const h = hintOf(m);
-  if (!h) return null;
-  return <button className="transcribe-btn detect-btn" onClick={(e) => { e.stopPropagation(); onDetect(m); }}>{HINT_ICON[h]} {HINT_LABEL[h]()}</button>;
 }
 
 export function StatusIcon({ s }: { s: Message['status'] }) {
