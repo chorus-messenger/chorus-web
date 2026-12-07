@@ -1,7 +1,15 @@
 import { spawn } from 'node:child_process';
 
-/** Opus/Ogg wie von WhatsApp-Apps: Mono, 48 kHz, Sprachmodus, saubere Zeitstempel, keine fremden Metadaten */
-const OPUS_ARGS = ['-vn', '-map_metadata', '-1', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-application', 'voip', '-avoid_negative_ts', 'make_zero', '-f', 'ogg', 'pipe:1'];
+/**
+ * Pegel wie in den Messenger-Apps: Die nativen Apps nehmen mit Sprachverarbeitung (automatische Verstärkung) auf, der
+ * Browser liefert ohne Echo-/Rauschunterdrückung das rohe, deutlich leisere Mikrofon. Darum Trittschall unter 70 Hz weg
+ * und behutsam auf gleichmäßige Lautstärke bringen (höchstens 10-fach, damit Pausen nicht aufrauschen).
+ */
+const VOICE_FILTER = ['-af', 'highpass=f=70,dynaudnorm=f=200:g=11:p=0.9:m=10'];
+
+/** Opus/Ogg wie von WhatsApp-Apps: Mono, 48 kHz, saubere Zeitstempel, keine fremden Metadaten. 48 kbit/s statt der
+ *  knappen 32k, weil die Aufnahme schon einmal (AAC im Browser) verlustbehaftet kodiert ist. */
+const OPUS_ARGS = ['-vn', '-map_metadata', '-1', ...VOICE_FILTER, '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-application', 'voip', '-avoid_negative_ts', 'make_zero', '-f', 'ogg', 'pipe:1'];
 
 /** Wandelt beliebiges Audio in OGG/Opus (Mono, 48 kHz) – das Format, das alle Messenger für Sprachnachrichten erwarten. */
 export function toOggOpus(input: Buffer): Promise<Buffer> {
@@ -40,7 +48,7 @@ export function toOggOpusTimed(input: Buffer): Promise<{ data: Buffer; durationS
 
 /** Signal-Sprachnachricht: AAC in M4A (MP4-Container), Mono – so nehmen die Signal-Apps auf dem iPhone selbst auf.
  *  Rohes AAC (ADTS) zeigt Signal auf dem iPhone ohne Länge und Wellenform (0:00) an, OGG/Opus sogar nur als Datei.
- *  64 kbit/s, damit der eingebaute AAC-Encoder von ffmpeg nicht rauscht. MP4 braucht einen durchsuchbaren Ausgang (Index vorn), daher Temp-Datei. */
+ *  96 kbit/s, damit der eingebaute AAC-Encoder von ffmpeg nicht rauscht. MP4 braucht einen durchsuchbaren Ausgang (Index vorn), daher Temp-Datei. */
 export async function toM4a(input: Buffer): Promise<Buffer> {
   const { mkdtemp, readFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -49,8 +57,8 @@ export async function toM4a(input: Buffer): Promise<Buffer> {
   const dst = join(dir, 'voice.m4a');
   try {
     await new Promise<void>((resolve, reject) => {
-      const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', 'pipe:0', '-vn', '-map_metadata', '-1', '-ac', '1', '-ar', '48000',
-        '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart', '-f', 'mp4', dst]);
+      const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', 'pipe:0', '-vn', '-map_metadata', '-1', ...VOICE_FILTER, '-ac', '1', '-ar', '48000',
+        '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-f', 'mp4', dst]);
       let err = '';
       p.stderr.on('data', (d) => (err += d));
       p.on('error', reject);
@@ -64,10 +72,11 @@ export async function toM4a(input: Buffer): Promise<Buffer> {
   }
 }
 
-/** Für Safari/iOS: Opus/OGG (WhatsApp, Telegram) in MP3 umwandeln, das jeder Browser abspielt. */
+/** Für Safari/iOS: Opus/OGG (WhatsApp, Telegram) in MP3 umwandeln, das jeder Browser abspielt.
+ *  Hohe VBR-Qualität (~190 kbit/s): Die zweite Kodierung soll nichts mehr hörbar verändern, sonst klingt es blechern. */
 export function toMp3(input: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', 'pipe:0', '-vn', '-c:a', 'libmp3lame', '-b:a', '64k', '-f', 'mp3', 'pipe:1']);
+    const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', 'pipe:0', '-vn', '-map_metadata', '-1', '-ar', '48000', '-c:a', 'libmp3lame', '-q:a', '2', '-f', 'mp3', 'pipe:1']);
     const out: Buffer[] = [];
     let err = '';
     p.stdout.on('data', (d) => out.push(d));

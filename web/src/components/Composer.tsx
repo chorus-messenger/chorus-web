@@ -8,6 +8,7 @@ import { EmojiPicker } from './EmojiPicker';
 import { ImageEditor } from './ImageEditor';
 import { VideoEditor, type VideoEdit } from './VideoEditor';
 import { outbox } from '../outbox';
+import { audioSession } from '../player';
 import { armRise } from '../sendAnim';
 import { previewOf } from './Message';
 import { useStorage } from '../storageState';
@@ -259,7 +260,8 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
   const startRec = async () => {
     if (disabled) return onError(T('Messenger ist gerade nicht verbunden.'));
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+      audioSession('play-and-record');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
       // Safari/iPhone: AAC (audio/mp4) mit Apples eigenem Encoder. Safaris WebM/Opus-Aufnahme klang rauschig, auch in Chorus selbst.
       const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android|Edg\//.test(navigator.userAgent);
       const order = webkit ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus'] : ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4'];
@@ -271,6 +273,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
       const start = Date.now();
       r.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
+        audioSession('playback'); // sonst bleibt iOS im Aufnahmemodus und alles danach klingt leise und blechern
         const secs = (Date.now() - start) / 1000;
         setRec(null);
         if (cancelRec.current || secs < 0.7) return;

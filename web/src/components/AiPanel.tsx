@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Autopilot, type Chat, type Message } from '../api';
+import { audioSession } from '../player';
 import { useAi } from '../aiState';
 import { Icon } from './Icon';
 import { T } from '../i18n';
@@ -96,12 +97,14 @@ function WriteTab({ chat, replyTo, busy, run, voiceOk, dictateOk, openSettings, 
   };
   const listen = () => draft && run('listen', async () => {
     const { audio, mime } = await api.ai.preview(chat.id, draft.text);
+    audioSession('playback');
     await new Audio(`data:${mime};base64,${audio}`).play();
   });
   const dictate = async () => {
     if (recording) { rec.current?.stop(); return; }
     if (!navigator.mediaDevices) return onError(T('Das Mikrofon geht im Browser nur über HTTPS.'));
     try {
+      audioSession('play-and-record');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m)) ?? '';
       const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -109,6 +112,7 @@ function WriteTab({ chat, replyTo, busy, run, voiceOk, dictateOk, openSettings, 
       r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       r.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        audioSession('playback');
         setRecording(false);
         run('dictate', async () => { const { text } = await api.ai.dictate(new Blob(chunks, { type: r.mimeType || 'audio/webm' })); setTask((t) => (t ? t + ' ' : '') + text); });
       };

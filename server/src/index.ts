@@ -37,7 +37,7 @@ import { GifError, fetchGif, gifPublic, gifSettings, searchGifs, setGifSettings 
 import { AutopilotRunner } from './autopilot.js';
 import { Translator, guessLang } from './translate.js';
 import { Planner } from './planner.js';
-import { toOggOpusTimed, toMp3, editVideo, parseVideoEdit } from './audio.js';
+import { toMp3, editVideo, parseVideoEdit } from './audio.js';
 import { exportZip, slug } from './export.js';
 import * as totp from './totp.js';
 import { Pairings, avatarSig, checkAvatarSig, checkMediaSig, mediaSig, viewableIndex, cleanSettings, matchDevice, newToken, plain, profileOfToken, watchChats, watchMessage, type WatchDevice, type WatchMsg } from './watch.js';
@@ -1087,9 +1087,9 @@ app.post('/api/chats/:id/ai/voice', async (req) => {
   const { text, replyTo, preview } = (req.body ?? {}) as { text?: string; replyTo?: string | null; preview?: boolean };
   const mp3 = await A(req).speak(String(text ?? ''));
   if (preview) return { audio: mp3.toString('base64'), mime: 'audio/mpeg' };
-  const { data, durationSec } = await toOggOpusTimed(mp3);
   const h = H(req);
-  const { done } = await h.sendFile(id, { data, name: 'sprachnachricht.ogg', mime: 'audio/ogg', voice: true, durationSec }, undefined, replyTo || null);
+  // Das MP3 direkt übergeben: sendFile kodiert ohnehin je Messenger (Opus bzw. Signal M4A) – sonst zweimal verlustbehaftet
+  const { done } = await h.sendFile(id, { data: mp3, name: 'sprachnachricht.mp3', mime: 'audio/mpeg', voice: true, durationSec: 0 }, undefined, replyTo || null);
   void done.then((m) => h.markBot(m)); // KI-Stimme: immer mit 🤖 kennzeichnen
   return { ok: true };
 });
@@ -1241,7 +1241,7 @@ app.post('/api/organize/task', async (req) => {
 app.post('/api/organize/bring', async (req) => ({ message: await O(req).bringAdd(Array.isArray((req.body as any)?.items) ? (req.body as any).items : []) }));
 
 /** Anhang ausliefern; wird bei Bedarf erst beim Messenger abgeholt.
- *  ?play=1: Audio in einem Format, das jeder Browser abspielt (Opus/OGG → MP3 für Safari/iOS).
+ *  ?play=1|2: Audio in einem Format, das jeder Browser abspielt (Opus/OGG → MP3 für Safari/iOS).
  *  Unterstützt Range-Anfragen (Safari braucht sie für Audio und Video). */
 const playCache = new Map<string, Buffer>();
 // Auch als /api/attachment?m=<id>&i=<n>: Gruppen-IDs (Signal: Base64 mit „/“) überstehen so jeden Reverse Proxy
@@ -1293,7 +1293,7 @@ async function serveAttachment(req: FastifyRequest, reply: FastifyReply, id: str
     if (t) return reply.header('Content-Type', 'image/jpeg').header('Cache-Control', 'private, max-age=31536000, immutable').send(t);
     if (isVideo) return reply.code(404).send({ error: 'Keine Vorschau' });
   }
-  if (q.play === '1' && (/ogg|opus|webm|amr|3gpp/i.test(att.mime) || ((att.kind === 'voice' || att.kind === 'audio') && !/mpeg|mp4|aac|m4a|wav/i.test(att.mime)))) {
+  if ((q.play === '1' || q.play === '2') && (/ogg|opus|webm|amr|3gpp/i.test(att.mime) || ((att.kind === 'voice' || att.kind === 'audio') && !/mpeg|mp4|aac|m4a|wav/i.test(att.mime)))) {
     const key = `${C(req).p.id}:${id}:${i}`;
     let mp3 = playCache.get(key);
     if (!mp3) {
