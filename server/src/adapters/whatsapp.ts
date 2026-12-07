@@ -405,7 +405,8 @@ export class WhatsAppAdapter implements Adapter {
     }
     return {
       question: pc.name ?? '', options, multi: (pc.selectableOptionsCount ?? 0) !== 1, votes: votes.filter((v) => v.options.length),
-      ...(secret?.length ? { ref: `${Buffer.from(secret).toString('base64')}|${creator}|${mode}` } : {}),
+      // 4. Teil: Chat, wie WhatsApp ihn adressiert (LID oder Nummer). Die Stimme muss genau dorthin, sonst kann sie keiner entschlüsseln
+      ...(secret?.length ? { ref: `${Buffer.from(secret).toString('base64')}|${creator}|${mode}|${k.remoteJid ? jidNormalizedUser(k.remoteJid) : ''}` } : {}),
     };
   }
 
@@ -422,7 +423,8 @@ export class WhatsAppAdapter implements Adapter {
       : this.bothForms([creatorForm, ck.participant, (ck as any).participantAlt, ck.remoteJid, stored?.senderId]);
     const voters = key.fromMe ? me : this.bothForms([key.participant, key.participantAlt, key.remoteJid, key.remoteJidAlt]);
     const sel = tryDecryptPollVote(pu.vote, Buffer.from(sec, 'base64'), ck.id, creators, voters);
-    if (!sel) { this.ev.log(`Umfrage-Stimme ließ sich nicht entschlüsseln (${ck.id})`); return; }
+    if (!sel) { this.ev.log(`Umfrage-Stimme ließ sich nicht entschlüsseln (${ck.id}, Ersteller ${creators.length}, Abstimmende ${voters.length} Formen)`); return; }
+    this.ev.log(`Umfrage-Stimme empfangen (${ck.id}, ${key.fromMe ? 'von mir' : 'fremd'}, ${sel.length} Antwort(en))`);
     const fromMe = !!key.fromMe;
     const id = fromMe ? 'me' : this.personId(key.participantAlt?.endsWith('@s.whatsapp.net') ? key.participantAlt : (key.participant || key.remoteJid || ''));
     this.ev.pollVote(chat, ck.id, {
@@ -438,21 +440,34 @@ export class WhatsAppAdapter implements Adapter {
   }
 
   async vote(chat: string, id: string, options: number[], poll: Poll) {
-    const [sec, creatorForm, mode] = poll.ref?.split('|') ?? [];
+    const [sec, creatorForm, mode, refChat] = poll.ref?.split('|') ?? [];
     if (!sec) throw new Error('Für diese Umfrage fehlt Chorus der Schlüssel. Bitte am Handy abstimmen.');
-    let lid = mode === 'lid';
-    if (!mode && isJidGroup(chat)) { await this.members(chat).catch(() => {}); lid = this.lidGroups.has(chat); }
     const u = this.s.user!;
-    const voter = lid && u.lid ? jidNormalizedUser(u.lid) : jidNormalizedUser(u.id);
+    const meLid = u.lid ? jidNormalizedUser(u.lid) : null;
+    const mePn = jidNormalizedUser(u.id);
     const key = this.keyFor(chat, id);
-    const creator = creatorForm === 'me' || key.fromMe ? voter : creatorForm || jidNormalizedUser(key.participant || key.remoteJid!);
+    const group = isJidGroup(chat);
+    // Ziel = der Chat, in dem die Umfrage kam (Chorus führt Einzelchats unter der Nummer, WhatsApp schreibt dort oft per LID)
+    const dest = group ? chat
+      : refChat || (key.remoteJid && key.remoteJid !== chat ? jidNormalizedUser(key.remoteJid) : '')
+        || (creatorForm?.endsWith('@lid') ? creatorForm : '') || (mode === 'lid' && this.lidOf.get(chat)) || chat;
+    // Absender-Kennung so wählen, wie Baileys die Nachricht verschickt (LID-Gruppe/LID-Chat → meine LID), sonst passt der Schlüssel beim Empfänger nicht
+    let lid: boolean;
+    // Gruppen: Baileys sendet als LID, außer die Gruppe ist ausdrücklich nummernbasiert
+    if (group) lid = await this.members(chat).then(() => this.lidGroups.has(chat), () => mode !== 'pn');
+    else lid = dest.endsWith('@lid');
+    const voter = lid && meLid ? meLid : mePn;
+    const own = creatorForm === 'me' || !!key.fromMe;
+    const creator = own ? (mode === 'lid' && meLid ? meLid : mode === 'pn' ? mePn : voter)
+      : creatorForm || jidNormalizedUser(key.participant || key.remoteJid!);
     const vote = encryptPollVote(options.map((i) => poll.options[i]), { secret: Buffer.from(sec, 'base64'), pollMsgId: id, creator, voter });
-    await this.s.relayMessage(chat, {
+    await this.s.relayMessage(dest, {
       pollUpdateMessage: {
-        pollCreationMessageKey: { remoteJid: key.remoteJid ?? chat, id, fromMe: !!key.fromMe, ...(isJidGroup(chat) && !key.fromMe ? { participant: creator } : {}) },
+        pollCreationMessageKey: { remoteJid: dest, id, fromMe: own, ...(group && !own ? { participant: creator } : {}) },
         vote, senderTimestampMs: Date.now(),
       },
     }, { messageId: generateMessageIDV2(u.id), additionalNodes: [{ tag: 'meta', attrs: { polltype: 'vote' } }] });
+    this.ev.log(`Umfrage-Stimme gesendet (${id}, an ${dest.split('@')[1]}, als ${voter.split('@')[1]}, Ersteller ${own ? 'ich' : creator.split('@')[1]}${group ? ', Gruppe' : ''})`);
   }
 
   /** WhatsApp schreibt Erwähnungen als „@4917…“ in den Text: durch „@Name“ ersetzen, soweit bekannt */
