@@ -305,6 +305,13 @@ export class TelegramAdapter implements Adapter {
       answers: p.options.map((o, i) => new Api.PollAnswer({ text: text(o), option: Buffer.from([i]) })),
     }) });
     const r = await this.c.sendFile(await this.peer(chat), { file: media as any });
+    // Umfrage-ID merken, sonst findet die Zählung (kommt nur mit dieser ID) die eigene Umfrage nicht.
+    // Erst nach dem Zurückgeben: dann trägt die Nachricht schon ihre Telegram-ID.
+    if (r.media instanceof Api.MessageMediaPoll) {
+      const ref = r.media.poll.id.toString();
+      this.polls.set(ref, r.media.poll.answers.map((a) => Buffer.from(a.option)));
+      setTimeout(() => this.ev.pollUpdate(chat, String(r.id), { ref }), 0);
+    }
     return String(r.id);
   }
 
