@@ -216,7 +216,7 @@ function Viewer({ m, i, close }: Req & { close: () => void }) {
           : office ? <OfficeView url={url} name={a.name} />
           : image ? <img className="fileview-img" src={url} alt={a.name} />
           : video ? <video className="fileview-media" src={url} controls playsInline preload="metadata" />
-          : audio ? <div className="fileview-info"><span className="att-file-icon big"><Icon name="file" size={40} /></span><b>{a.name}</b><audio src={`${url}&play=1`} controls preload="metadata" /></div>
+          : audio ? <div className="fileview-info"><span className="att-file-icon big"><Icon name="file" size={40} /></span><b>{a.name}</b><audio src={`${url}&play=2`} controls preload="metadata" /></div>
           : text ? <pre className="fileview-text">{body ?? T('Wird geladen …')}</pre>
           : <div className="fileview-info"><span className="att-file-icon big"><Icon name="file" size={40} /></span><b>{a.name}</b><small>{a.mime || T('Datei')} · {fileSize(a.size)}</small><small className="muted">{T(/(word|excel|powerpoint|officedocument|opendocument|msword|ms-excel|rtf)/i.test(a.mime) || /\.(docx?|xlsx?|pptx?|od[tsp]|rtf|pages|numbers|key)$/i.test(a.name) ? 'Office-Dateien kann Chorus nicht selbst anzeigen. Über „Teilen“ öffnest du sie z. B. in Word, Pages oder Dateien.' : 'Für diese Datei gibt es keine Vorschau. Über „Teilen“ kannst du sie in einer anderen App öffnen oder in Dateien sichern.')}</small></div>}
       </div>

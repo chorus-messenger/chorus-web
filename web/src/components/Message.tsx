@@ -302,7 +302,7 @@ export function AttachmentView({ m, a: raw, i }: { m: Message; a: Attachment; i:
       {a.durationSec ? <span className="att-vid-dur">{duration(a.durationSec)}</span> : null}
     </a>
   );
-  if (a.kind === 'voice' || a.kind === 'audio') return <VoicePlayer m={m} i={i} url={pending ? null : `${url}&play=1`} dur={a.durationSec} voice={a.kind === 'voice'} name={a.name} />;
+  if (a.kind === 'voice' || a.kind === 'audio') return <VoicePlayer m={m} i={i} url={pending ? null : `${url}&play=2`} dur={a.durationSec} voice={a.kind === 'voice'} name={a.name} />;
   return <FileCard m={m} a={a} i={i} />;
 }
 
