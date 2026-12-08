@@ -23,11 +23,10 @@ main() {
   local DIR BRANCH IMAGE SERVICE FORCE=0 CAND
   DIR="${CHORUS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
   BRANCH="${CHORUS_BRANCH:-main}"
-  # Das Repo ist von robinvonmises nach chorus-messenger umgezogen. Ohne CHORUS_IMAGE werden beide
-  # Image-Namen probiert (neuer zuerst) und das geholte Image unter beiden Namen als :latest markiert,
-  # damit docker-compose.yml mit altem oder neuem Namen startet.
+  # Image-Name fest ghcr.io/chorus-messenger/chorus (wie in docker-compose.yml). Der frühere
+  # Ausweichname unter dem alten GitHub-Login ist entfallen (Login umbenannt, keine Weiterleitung).
   local -a IMAGES
-  if [ -n "${CHORUS_IMAGE:-}" ]; then IMAGES=("$CHORUS_IMAGE"); else IMAGES=(ghcr.io/chorus-messenger/chorus ghcr.io/robinvonmises/chorus); fi
+  if [ -n "${CHORUS_IMAGE:-}" ]; then IMAGES=("$CHORUS_IMAGE"); else IMAGES=(ghcr.io/chorus-messenger/chorus); fi
   IMAGE="${IMAGES[0]}"
   SERVICE="${CHORUS_SERVICE:-chorus}"
   [ "${1:-}" = "--force" ] && FORCE=1
