@@ -8,7 +8,7 @@ import { WhenPicker, whenLabel } from './WhenPicker';
 import { NETWORKS, QUICK_REACTIONS, adjLang, askMailDelete, dayLabel } from '../util';
 import { SenderSheet } from './SenderSheet';
 import { SubjectField } from './SubjectField';
-import { useSubjectEdit, viaChip } from '../chatForm';
+import { isMailChat, useSubjectEdit, viaChip } from '../chatForm';
 import { TranslateSheet } from './TranslateSheet';
 import { ChatThemeSheet } from './ChatThemeSheet';
 import { chatThemeStyle, loadChatTheme } from '../bubbles';
@@ -33,6 +33,11 @@ import { animoji, useTypingAny } from '../effects';
 const TTLS: [number, string][] = [[0, T('Nie')], [3600, T('1 Std.')], [86400, T('1 Tag')], [7 * 86400, T('1 Woche')], [30 * 86400, T('30 Tage')]];
 
 /** „Englisch“ → „Englischen“ (aus dem Englischen) */
+
+/** Nachricht lässt sich weiterleiten: nicht gelöscht, mit Text oder Anhang */
+const canForward = (m: Message) => !m.deleted && !!(m.text || m.attachments.length > 0);
+/** Betreff der Quell-Mail (reiner Betreff, das „WG:“ setzt der Server); bei Messenger-Quellen leer */
+const mailSubject = (c?: Chat) => (c && isMailChat(c) ? c.netTitle ?? c.title : undefined);
 
 export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove, onSubject }: {
   chat: Chat; account?: Account; messages?: Message[]; onBack: () => void; loadOlder: () => Promise<boolean>;
@@ -153,6 +158,13 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
   const [showPlanned, setShowPlanned] = useState(false);
   const [remindFor, setRemindFor] = useState<Message | null>(null);
   const [forward, setForward] = useState<Message | null>(null);
+  const [fwdOrigin, setFwdOrigin] = useState<'chip' | 'message'>('message');
+  // Letzte weiterleitbare Mail des Chats: jüngste nicht gelöschte Nachricht mit Text oder Anhang
+  // Nur Mails: bei zusammengeführten Kontakten stammen Nachrichten auch aus Messenger-Chats
+  const lastForwardable = useMemo(() => {
+    const mailIds = new Set(linked.filter(isMailChat).map((c) => c.id));
+    return mailIds.size ? messages?.findLast((m) => mailIds.has(m.chatId) && canForward(m)) : undefined;
+  }, [linked, messages]);
   const tr = chat.translate;
   const [trSheet, setTrSheet] = useState(false);
   const [themeSheet, setThemeSheet] = useState(false);
@@ -443,7 +455,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
           <QuickReplies chatId={chat.id} last={messages?.at(-1)} onUse={(t) => setInject({ text: t, n: Date.now() })} />
         )}
         {subj.editable && <SubjectField key={sendChat.id} chatId={sendChat.id} title={sendChat.netTitle ?? sendChat.title} onSave={(subject) => onSubject(sendChat.id, subject)} onPending={subj.setPending} />}
-        <Composer via={via2} onEmpty={setDraftEmpty} chat={sendChat.id === chat.id ? chat : { ...sendChat, translate: chat.translate }} onPickLang={() => setTrSheet(true)} placeholder={multi ? T('Nachricht über {0}', NETWORKS[sendChat.network].name) : undefined} draftId={chat.id} serverDraft={{ text: chat.draft ?? null, ts: chat.draftTs ?? null }} onInfo={flash} onResize={() => { const el = scroller.current; if (el && bottomRef.current) el.scrollTop = el.scrollHeight; }} disabled={!connected} locked={subj.locked} onRecording={subj.setRecording} replyTo={replyTo} editing={editing} inject={inject}
+        <Composer via={via2} forward={lastForwardable ? { onOpen: () => { setFwdOrigin('chip'); setForward(lastForwardable); } } : undefined} onEmpty={setDraftEmpty} chat={sendChat.id === chat.id ? chat : { ...sendChat, translate: chat.translate }} onPickLang={() => setTrSheet(true)} placeholder={multi ? T('Nachricht über {0}', NETWORKS[sendChat.network].name) : undefined} draftId={chat.id} serverDraft={{ text: chat.draft ?? null, ts: chat.draftTs ?? null }} onInfo={flash} onResize={() => { const el = scroller.current; if (el && bottomRef.current) el.scrollTop = el.scrollHeight; }} disabled={!connected} locked={subj.locked} onRecording={subj.setRecording} replyTo={replyTo} editing={editing} inject={inject}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
           onSent={() => { setReplyTo(null); setEditing(null); }} onError={flash} />
       </div>
@@ -471,7 +483,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
               </div>}
               <div className="menu-list">
                 <button onClick={() => { setReplyTo(menu.m); setEditing(null); setMenu(null); }}><Icon name="reply" size={18} />{T('Antworten')}</button>
-                {!menu.m.deleted && (menu.m.text || menu.m.attachments.length > 0) && <button onClick={() => { setForward(menu.m); setMenu(null); }}><Icon name="forward" size={18} />{T('Weiterleiten')}</button>}
+                {canForward(menu.m) && <button onClick={() => { setFwdOrigin('message'); setForward(menu.m); setMenu(null); }}><Icon name="forward" size={18} />{T('Weiterleiten')}</button>}
                 {reminders.has(menu.m.id)
                   ? <button onClick={() => { const m = menu.m; setMenu(null); const p = mine.find((x) => x.kind === 'remind' && x.messageId === m.id); if (p) guard(async () => { await api.unplan(p.id); flash(T('Erinnerung gelöscht')); }); }}><Icon name="alarm" size={18} />{T('Erinnerung löschen')}</button>
                   : <button onClick={() => { setRemindFor(menu.m); setMenu(null); }}><Icon name="alarm" size={18} />{T('Erinnern …')}</button>}
@@ -503,7 +515,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
       {organizeFor && <OrganizeSheet m={organizeFor} chatTitle={chat.title} onClose={() => setOrganizeFor(null)} onInfo={flash} />}
       {reactFor && messages && <ReactionSheet msgs={messages.filter((x) => reactFor.includes(x.id))} group={group} peer={chat.peer?.name ?? chat.title} peerAvatar={chat.avatar ?? null} avatars={senderAv} onReact={react} onClose={() => setReactFor(null)} />}
       {infoFor && <MessageInfo m={messages?.find((x) => x.id === infoFor.id) ?? infoFor} group={group} network={chat.network} avatars={senderAv} onClose={() => setInfoFor(null)} />}
-      {forward && <ForwardSheet message={forward} blocked={subj.blocks} onClose={() => setForward(null)} onDone={(t) => { setForward(null); flash(t); }} />}
+      {forward && <ForwardSheet message={forward} origin={fwdOrigin} blocked={subj.blocks} accounts={accounts} sourceSubject={mailSubject(linked.find((c) => c.id === forward.chatId))} onFound={(cs) => cs.forEach(onChat)} onClose={() => setForward(null)} onDone={(t) => { setForward(null); flash(t); }} />}
       {/* Dauerhaft gemountete Live-Region: Hinweise werden vorgelesen */}
       <div role="status" aria-live="polite" aria-atomic="true" className="toast-region">{toast && <div key={toast.n} className="toast">{toast.t}</div>}</div>
       {themeSheet && <ChatThemeSheet chat={chat} onClose={() => setThemeSheet(false)} />}

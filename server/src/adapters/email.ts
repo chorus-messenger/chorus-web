@@ -5,6 +5,7 @@ import MailComposer from 'nodemailer/lib/mail-composer/index.js';
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser';
 import type { Adapter, AdapterEvents, Attachment, DirectTarget, OutgoingFile, Recipient } from '../types.js';
 import type { AdapterFactory } from '../hub.js';
+import { forwardSubject, withSignature } from '../forward.js';
 import { cleanMailText, htmlToText, normSubject, replyHeaders, sanitizeMailHtml, dropAliases, retitleThread, threadIdFor, threadKey, threadSubject, tidyPlainText } from '../mailtext.js';
 import { cleanSubject, parseRecipient } from '../recipient.js';
 
@@ -244,7 +245,7 @@ export class EmailAdapter implements Adapter {
   }
 
   // ---------- Senden ----------
-  private async send(chatRemote: string, text: string, files: OutgoingFile[]): Promise<string> {
+  private async send(chatRemote: string, text: string, files: OutgoingFile[], extra: { html?: string; subjectPrefix?: string } = {}): Promise<string> {
     const t = this.s.threads[chatRemote];
     if (!t) throw new Error('Zu diesem Chat fehlt die Ursprungs-Mail');
     const domain = this.me.split('@')[1] || 'chorus.local';
@@ -255,20 +256,36 @@ export class EmailAdapter implements Adapter {
     const opts = {
       from: this.cfg.name ? { name: this.cfg.name, address: this.cfg.address } : this.cfg.address,
       to, ...replyHeaders(t), messageId: mid, date: new Date(),
+      // Weiterleitung als erste Mail eines Chats: „WG: Betreff“ statt des nackten Betreffs
+      ...(extra.subjectPrefix && !t.lastMid ? { subject: forwardSubject(t.subj) } : {}),
       text: sig ? `${text}\n\n-- \n${sig}` : text,
+      ...(extra.html ? { html: sig ? withSignature(extra.html, sig) : extra.html } : {}),
       attachments: files.map((f) => ({ filename: f.name, content: f.data, contentType: f.mime })),
     };
     const raw = await new MailComposer(opts).compile().build();
     const port = this.cfg.smtpPort ?? 465;
-    const tr = nodemailer.createTransport({ host: this.cfg.smtpHost, port, secure: port === 465, auth: { user: this.cfg.user || this.cfg.address, pass: this.cfg.password } });
+    const tr = nodemailer.createTransport({ host: this.cfg.smtpHost, port, secure: port === 465, auth: { user: this.cfg.user || this.cfg.address, pass: this.cfg.password },
+      // Ohne Fristen würde eine hängende SMTP-Verbindung auch die wartenden Weiterleitungen (Hub-weit höchstens zwei zugleich) blockieren
+      connectionTimeout: 30_000, greetingTimeout: 30_000, socketTimeout: 300_000 }); // großzügig: manche Server prüfen große Mails nach dem Datenende lange; ein Abbruch ließe den Neuversuch doppelt senden
     try { await tr.sendMail({ envelope: { from: this.cfg.address, to: [to] }, raw }); }
     catch (e: any) { throw new Error(`E-Mail nicht gesendet: ${e?.response || e?.message || e}`); }
     finally { tr.close(); }
     t.lastMid = mid; t.refs = [...t.refs, mid].slice(-10); t.lastTs = Date.now();
     this.save();
     // In „Gesendet“ ablegen, falls der Server das nicht selbst tut (Gmail tut es, die meisten anderen nicht)
-    setTimeout(() => void this.storeSent(mid, raw).catch((e) => this.ev.log(`Gesendet ablegen: ${e.message}`)), 5000);
+    this.keepForSent(mid, raw); // wartet nie auf IMAP: die Mail ist schon raus
     return h(mid, 16);
+  }
+
+  /** Bytes der Mails, die auf das Ablegen in „Gesendet“ warten (der Puffer bleibt bis dahin im Speicher) */
+  private sentPending = 0;
+  static readonly SENT_PENDING_MAX = 64 * 1024 * 1024;
+  mailSignature() { return this.cfg.signature?.trim() || undefined; }
+  /** Mail nach kurzer Pause in „Gesendet“ ablegen. Kehrt sofort zurück. Wartet schon zu viel, wird das Ablegen dieser Mail ausgelassen (der Server legt sie meist selbst ab). */
+  private keepForSent(mid: string, raw: Buffer): void {
+    if (this.sentPending + raw.length > EmailAdapter.SENT_PENDING_MAX) { this.ev.log('[email] Gesendet-Ablage übersprungen (Speichergrenze)'); return; }
+    this.sentPending += raw.length;
+    setTimeout(() => void this.storeSent(mid, raw).catch((e) => this.ev.log(`Gesendet ablegen: ${e?.message}`)).finally(() => { this.sentPending -= raw.length; }), 5000);
   }
 
   private storeSent(mid: string, raw: Buffer) {
@@ -335,6 +352,7 @@ export class EmailAdapter implements Adapter {
   }
 
   sendText(chatRemote: string, text: string) { return this.send(chatRemote, text, []); }
+  sendForward(chatRemote: string, f: { text: string; html?: string; files: OutgoingFile[]; subjectPrefix?: string }) { return this.send(chatRemote, f.text, f.files, { html: f.html, subjectPrefix: f.subjectPrefix }); }
   sendFile(chatRemote: string, file: OutgoingFile, caption?: string) { return this.send(chatRemote, caption ?? '', [file]); }
 
   async fetchAttachment(_chat: string, _remoteId: string, index: number, att?: Attachment): Promise<Buffer> {

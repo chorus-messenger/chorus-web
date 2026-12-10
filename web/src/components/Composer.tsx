@@ -38,8 +38,8 @@ function mentionQuery(text: string, caret: number): { at: number; q: string } | 
 // und die Fenster landen eingesperrt in bzw. unter der Leiste.
 const toBody = (n: ReactNode) => createPortal(n, document.body);
 
-export function Composer({ chat, via, onPickLang, draftId, serverDraft, placeholder, onResize, disabled, locked, onRecording, replyTo, editing, inject, onAi, aiOpen, onCancel, onSent, onError, onInfo, onEmpty }: {
-  chat: Chat; via?: { label: string; color: string; onOpen: () => void }; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; /** Kurz gesperrt (z. B. Betreff wird gespeichert): Senden ist blockiert, ohne dass es nach fehlender Verbindung aussieht */ locked?: boolean; onRecording?: (on: boolean) => void; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
+export function Composer({ chat, via, forward, onPickLang, draftId, serverDraft, placeholder, onResize, disabled, locked, onRecording, replyTo, editing, inject, onAi, aiOpen, onCancel, onSent, onError, onInfo, onEmpty }: {
+  chat: Chat; via?: { label: string; color: string; onOpen: () => void }; /** Letzte Mail weiterleiten (nur E-Mail-Chats) */ forward?: { onOpen: () => void }; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; /** Kurz gesperrt (z. B. Betreff wird gespeichert): Senden ist blockiert, ohne dass es nach fehlender Verbindung aussieht */ locked?: boolean; onRecording?: (on: boolean) => void; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
   onCancel: () => void; onSent: () => void; onError: (t: string) => void;
 }) {
   const draftKey = `inbox:draft:${draftId ?? chat.id}`;
@@ -325,11 +325,20 @@ export function Composer({ chat, via, onPickLang, draftId, serverDraft, placehol
     <footer className="composer-wrap">
       {when && toBody(<WhenPicker title={T('Später senden')} confirm={T('Planen')} hint={T('„{0}{1}“ wird automatisch gesendet{2}.', text.trim().slice(0, 80), text.trim().length > 80 ? '…' : '', canTr && !noTr ? T(', übersetzt auf {0}', tr!.langName) : '')}
         onPick={schedule} onClose={() => setWhen(false)} />)}
-      {via && !editing && !rec && (
-        <button type="button" className="via-chip" aria-haspopup="dialog" onClick={via.onOpen}>
-          <span className="dot" style={{ background: via.color }} aria-hidden="true" />
-          <span>{T('Über {0}', via.label)}<span className="sr-only">{T(' – Absender ändern')}</span></span>
-        </button>
+      {(via || forward) && !editing && !rec && (
+        <div className="composer-meta">
+          {via && (
+            <button type="button" className="via-chip" aria-haspopup="dialog" onClick={via.onOpen}>
+              <span className="dot" style={{ background: via.color }} aria-hidden="true" />
+              <span>{T('Über {0}', via.label)}<span className="sr-only">{T(' – Absender ändern')}</span></span>
+            </button>
+          )}
+          {forward && (
+            <button type="button" className="fwd-chip" aria-haspopup="dialog" onClick={forward.onOpen}>
+              <Icon name="forward" size={15} /><span>{T('Weiterleiten')}<span className="sr-only">{T(' – letzte E-Mail')}</span></span>
+            </button>
+          )}
+        </div>
       )}
       {canTr && !editing && (
         <div className="tr-chip">

@@ -4,6 +4,7 @@ import { toOggOpusTimed } from './audio.js';
 import type { Account, AccountStatus, Adapter, AdapterEvents, Attachment, Network, OutgoingFile, Message, Chat, Poll, PollVote, NewPoll, Recipient, RecipientKind, DirectTarget } from './types.js';
 import { cleanSubject, compatible, emailOfChat, parseRecipient, phoneOfChat, recipientErrorText, recipientText, usernameOfChat } from './recipient.js';
 import { normSubject } from './mailtext.js';
+import { FORWARD_MARKER, MAX_MAIL_ATTACHMENT_BYTES, captionFor, conservativeMailSize, errCode, safeFileName, forwardHeader, forwardHtml, forwardText, limiter } from './forward.js';
 
 export type AdapterFactory = (opts: {
   accountId: string;
@@ -28,6 +29,8 @@ export type HubEvent =
 
 /** Fehler mit HTTP-Status, den die Route unverändert an die Oberfläche weitergibt */
 const fail = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
+/** Serverfehler, den der Fehler-Handler nur mit Status und Code loggt (Meldung und Ursache können Adressen oder Dateinamen enthalten) */
+const quietFail = (statusCode: number, message: string, cause?: unknown) => Object.assign(new Error(message, { cause }), { statusCode, quiet: true });
 
 /** Absender-Möglichkeit für einen Kontakt: ein vorhandener Chat (chatId) oder eine neue Unterhaltung an `to` (so wie parseRecipient sie einliest) */
 export interface SenderOption {
@@ -72,6 +75,20 @@ const MAX_AUTO_MEDIA = Number(process.env.MAX_AUTO_MEDIA_MB ?? 200) * 1024 * 102
 
 /** Bis zu diesem Alter bekommt eine neu eingetroffene Nachricht noch eine Push-Benachrichtigung */
 const NOTIFY_MAX_AGE = 30 * 60_000;
+
+interface ForwardPrep { msg: Message; targets: Chat[]; mailIds: Set<string>; signatureBytes: number }
+interface ForwardReady { files: OutgoingFile[]; bodies: ForwardBodies; bubbles: Map<string, Message> }
+interface ForwardBodies { text: string; mailText: string; html?: string }
+const tooBig = () => fail(413, 'Die Anhänge sind zusammen zu groß für eine E-Mail.');
+const sizesOf = (files: OutgoingFile[]) => files.map((f) => ({ size: f.data.length, nameBytes: Buffer.byteLength(f.name) }));
+/** Fehlercode fürs Log als Anhängsel „ (CODE)“, sonst leer (nie Freitext). Bei verpackten Fehlern (quietFail) zählt die Ursache. */
+const codeTag = (e: unknown) => { const c = errCode((e as { cause?: unknown } | null | undefined)?.cause ?? e); return c ? ` (${c})` : ''; };
+
+/** Anhang einer vorhandenen Nachricht als zu sendende Datei */
+function outgoingOf(a: Attachment, data: Buffer): OutgoingFile {
+  return { data, name: safeFileName(a.name), mime: a.mime || 'application/octet-stream', voice: a.kind === 'voice', durationSec: a.durationSec, ...(a.gif ? { gif: true } : {}),
+    ...(a.width && a.height ? { width: a.width, height: a.height } : {}) };
+}
 
 export class Hub {
   private adapters = new Map<string, Adapter>();
@@ -344,11 +361,11 @@ export class Hub {
   }
 
   /** Optimistisch: Nachricht sofort anzeigen, dann senden */
-  private pending(chat: Chat, text: string, replyTo: string | null | undefined, attachments: Message['attachments'], poll?: Poll): Message {
+  private pending(chat: Chat, text: string, replyTo: string | null | undefined, attachments: Message['attachments'], poll?: Poll, html?: string | null): Message {
     const tmp = 'local-' + randomUUID();
     const { msg } = this.store.upsertMessage({
       chatId: chat.id, remoteId: tmp, senderId: 'me', senderName: 'Ich', fromMe: true, ts: Date.now(), text,
-      replyToRemoteId: replyTo ?? null, edited: false, deleted: false, attachments, status: 'pending', ...(poll ? { poll } : {}),
+      replyToRemoteId: replyTo ?? null, edited: false, deleted: false, attachments, status: 'pending', ...(poll ? { poll } : {}), ...(html ? { html } : {}),
     });
     this.emit({ type: 'message', message: msg });
     this.draftSent(chat.id, msg);
@@ -380,13 +397,18 @@ export class Hub {
       return null;
     } catch (e: any) {
       const error = String(e?.message ?? e).slice(0, 300);
-      console.error(`[${chat.network}] Senden fehlgeschlagen: ${error}`);
+      // Ins Log nur ein Fehlercode, kein Freitext: SMTP- und Messenger-Antworten enthalten oft Adressen oder Nummern
+      console.error(`[${chat.network}] Senden fehlgeschlagen${codeTag(e)}`);
       const msg = this.store.patchMessage(tmp.id, { status: 'failed' });
       // Grund nur live mitschicken (nicht gespeichert): das Menü der Nachricht zeigt ihn an
       if (msg) this.emit({ type: 'message', message: { ...msg, error } });
-      // Die App weiß so, dass die Blase mit „fehlgeschlagen“ schon im Chat steht und der Text nicht verloren ist
-      if (e && typeof e === 'object') e.shown = true;
-      throw e;
+      // Die App weiß so (shown), dass die Blase mit „fehlgeschlagen“ schon im Chat steht und der Text nicht verloren ist
+      // Fehler mit eigenem 4xx-Status (Pause, falsche Eingabe) sind für den Nutzer gedacht und enthalten laut Adapter-Vertrag keine Empfängerdaten.
+      // Alle anderen (SMTP-Antworten, Netzwerkfehler) gehen nur mit fester Meldung weiter; der Fehler-Handler loggt dann nur Status und Code.
+      const status = e?.statusCode;
+      const out = Number.isInteger(status) && status >= 400 && status < 500 ? e : quietFail(502, 'Die Nachricht konnte nicht gesendet werden.', e);
+      out.shown = true;
+      throw out;
     }
   }
 
@@ -401,13 +423,28 @@ export class Hub {
     const a = this.adapterFor(chat);
     let send: () => Promise<string>;
     const mentions = this.mentionsIn(chat, msg.text);
-    if (!msg.attachments.length) send = () => a.sendText(chat.remoteId, msg.text, msg.replyToRemoteId, mentions);
+    // Weiterleitung: gespeichertes HTML (neue Nachrichten) oder der Kopfblock am Textanfang (Altbestand und Weiterleitungen ohne HTML).
+    // Ein selbst getippter Marker hat nur zur Folge, dass die erste Mail im Thread beim erneuten Senden „WG:“ im Betreff bekommt.
+    const asForward = isMailChat(chat) && !!a.sendForward && (!!msg.html || msg.attachments.length > 1 || msg.text.startsWith(FORWARD_MARKER));
+    if (asForward) {
+      const files = msg.attachments.map((att) => {
+        const data = att.fileId ? this.store.readFile(att.fileId) : null;
+        if (!data) throw Object.assign(new Error('Anhang ist nicht mehr vorhanden'), { statusCode: 410 });
+        return outgoingOf(att, data);
+      });
+      let html: string | undefined;
+      if (msg.html) {
+        const stored = this.store.readFile(msg.html);
+        if (!stored) throw Object.assign(new Error('Der Mailtext ist nicht mehr vorhanden'), { statusCode: 410 });
+        html = stored.toString('utf8');
+      }
+      send = () => a.sendForward!(chat.remoteId, { text: msg.text, html, files, subjectPrefix: 'WG' });
+    } else if (!msg.attachments.length) send = () => a.sendText(chat.remoteId, msg.text, msg.replyToRemoteId, mentions);
     else {
       const att = msg.attachments[0];
       const data = att.fileId ? this.store.readFile(att.fileId) : null;
       if (!data) throw Object.assign(new Error('Anhang ist nicht mehr vorhanden'), { statusCode: 410 });
-      const file: OutgoingFile = { data, name: att.name || 'datei', mime: att.mime || 'application/octet-stream', voice: att.kind === 'voice', gif: !!att.gif, durationSec: att.durationSec,
-        ...(att.width && att.height ? { width: att.width, height: att.height } : {}) };
+      const file = outgoingOf(att, data);
       send = () => a.sendFile(chat.remoteId, file, msg.text || undefined, msg.replyToRemoteId, mentions);
     }
     const tmp = this.store.patchMessage(msg.id, { status: 'pending' })!;
@@ -442,6 +479,29 @@ export class Hub {
       (e) => { this.release(chatId); throw e; },
     );
   }
+  /** Ausstehende Nachricht mit Dateien (und optional HTML) anlegen; scheitert etwas, werden die schon gespeicherten Dateien wieder gelöscht */
+  private pendingWith(chat: Chat, text: string, replyTo: string | null | undefined, files: OutgoingFile[], html?: string | null): Message {
+    const atts: Attachment[] = [];
+    let htmlId: string | null = null;
+    try {
+      for (const f of files) { atts.push(this.storeOutgoing(f)); }
+      if (html) htmlId = this.store.storeFile(Buffer.from(html, 'utf8'));
+      return this.pending(chat, text, replyTo, atts, undefined, htmlId);
+    } catch (e) {
+      for (const x of atts) { if (x.fileId) this.store.deleteFile(x.fileId); }
+      if (htmlId) this.store.deleteFile(htmlId);
+      throw e;
+    }
+  }
+  /** Ausgehende Datei verschlüsselt ablegen und als Anhang beschreiben */
+  private storeOutgoing(file: OutgoingFile): Attachment {
+    const fileId = this.store.storeFile(file.data);
+    const kind = file.voice ? 'voice' : (['image', 'video', 'audio'] as const).find((k) => file.mime.startsWith(`${k}/`)) ?? 'file';
+    let dims: { width: number; height: number } | null = null;
+    if (kind === 'image') dims = imageSize(file.data);
+    else if (file.width && file.height) dims = { width: file.width, height: file.height };
+    return { fileId, name: file.name, mime: file.mime, size: file.data.length, kind, durationSec: file.durationSec, ...(file.gif ? { gif: true } : {}), ...dims };
+  }
   private async sendFileNow(chatId: string, file: OutgoingFile, caption?: string, replyTo?: string | null) {
     const chat = this.chatOrThrow(chatId);
     const a = this.adapterFor(chat);
@@ -450,15 +510,166 @@ export class Hub {
       const { data, durationSec } = await toOggOpusTimed(file.data);
       file = { ...file, source: file.source ?? file.data, data, mime: 'audio/ogg', name: file.name.replace(/\.[^.]+$/, '') + '.ogg', durationSec: Math.max(1, Math.round(file.durationSec || durationSec)) };
     }
-    const fileId = this.store.storeFile(file.data);
-    const kind = file.voice ? 'voice' : file.mime.startsWith('image/') ? 'image' : file.mime.startsWith('video/') ? 'video' : file.mime.startsWith('audio/') ? 'audio' : 'file';
-    const dims = kind === 'image' ? imageSize(file.data) : file.width && file.height ? { width: file.width, height: file.height } : null;
-    const tmp = this.pending(chat, caption ?? '', replyTo, [{ fileId, name: file.name, mime: file.mime, size: file.data.length, kind, durationSec: file.durationSec, ...(file.gif ? { gif: true } : {}), ...(dims ?? {}) }]);
+    const tmp = this.pendingWith(chat, caption ?? '', replyTo, [file]);
     // Nicht auf den Messenger warten: Die Nachricht steht ab jetzt im Chat und zeigt selbst „wird gesendet“, „gesendet“ oder „fehlgeschlagen“.
     const mentions = caption ? this.mentionsIn(chat, caption) : undefined;
     const done = this.finish(chat, tmp, () => a.sendFile(chat.remoteId, file, caption, replyTo, mentions))
-      .catch((e) => { console.error(`[${chat.network}] Datei senden fehlgeschlagen: ${e?.message || e}`); return null; });
+      .catch((e) => { console.error(`[${chat.network}] Datei senden fehlgeschlagen${codeTag(e)}`); return null; });
     return { pending: tmp, done };
+  }
+
+  /**
+   * Nachricht samt Anhängen an andere Chats weiterleiten (auch über Messenger hinweg, immer als neue Nachricht).
+   * Fehler vor dem Senden (404, 400, 413, 502) werden hier geworfen; gesendet wird danach im Hintergrund, `done` endet, wenn alle Ziele durch sind.
+   */
+  async forwardMessage(msgId: string, chatIds: string[]): Promise<{ count: number; done: Promise<void> }> {
+    const prep = this.prepareForward(msgId, chatIds);
+    // Alle Zielchats reservieren, bevor das erste await kommt (Anhang laden); freigegeben wird nach der jeweiligen Sendung
+    const gates = prep.targets.map((c) => { let release!: () => void; const wait = new Promise<void>((r) => { release = r; }); void this.hold(c.id, () => wait); return release; });
+    let ready: ForwardReady;
+    try { ready = await this.prepareBodies(prep); }
+    catch (e) {
+      for (const r of gates) { r(); }
+      throw e;
+    }
+    return { count: prep.targets.length, done: this.dispatchForward(prep.targets, ready, gates) };
+  }
+
+  /** Anhänge laden, Texte bauen, Größe prüfen und die Blasen der Mail-Ziele anlegen. Scheitert etwas, werden die Blasen wieder entfernt (jede für sich abgesichert) und der Originalfehler geworfen. */
+  private async prepareBodies(prep: ForwardPrep): Promise<ForwardReady> {
+    const { msg, targets, mailIds, signatureBytes } = prep;
+    const mailTarget = mailIds.size > 0;
+    const bubbles = new Map<string, Message>();
+    try {
+      const files = await this.loadForwardFiles(msg, mailTarget, signatureBytes);
+      const text = (msg.text || '').trim();
+      if (!text && !files.length) throw fail(400, 'Nichts zum Weiterleiten');
+      const bodies = this.forwardBodies(msg, this.store.getChat(msg.chatId), mailTarget, text);
+      // Größe vor dem Senden prüfen, damit die Route noch mit 413 antworten kann.
+      // Alles oder nichts: Ist ein Mail-Ziel zu groß, geht auch an die Messenger-Ziele nichts. Der Client zeigt nur eine Fehlermeldung,
+      // eine Teilzustellung wäre für den Nutzer nicht erkennbar.
+      if (mailTarget && conservativeMailSize(sizesOf(files), Buffer.byteLength(bodies.mailText), bodies.html ? Buffer.byteLength(bodies.html) : 0, signatureBytes) > MAX_MAIL_ATTACHMENT_BYTES) throw tooBig();
+      // Die Blasen der Mail-Ziele jetzt anlegen: scheitert der Speicher, kommt der Fehler noch vor der Erfolgsantwort
+      try { for (const c of targets.filter((t) => mailIds.has(t.id))) bubbles.set(c.id, this.pendingWith(c, bodies.mailText, null, files, bodies.html)); }
+      catch (e) { throw quietFail(500, 'Die Weiterleitung konnte nicht zwischengespeichert werden.', e); }
+      return { files, bodies, bubbles };
+    } catch (e) {
+      this.dropBubbles(bubbles);
+      throw e;
+    }
+  }
+
+  /** Blasen entfernen, ohne dass ein Fehler beim Aufräumen den Ablauf stört */
+  private dropBubbles(bubbles: Map<string, Message>) {
+    for (const m of bubbles.values()) {
+      try { this.store.purgeMessage(m.id); this.emit({ type: 'message_removed', id: m.id, chatId: m.chatId }); }
+      catch { console.warn('[forward] Aufräumen fehlgeschlagen'); }
+    }
+  }
+
+  /**
+   * Pro Ziel der Reihe nach (Reihenfolge der Anhänge bleibt), Ziele parallel. Fehler zeigt die Nachricht selbst als „fehlgeschlagen“.
+   * Mail-Ziele höchstens zwei zugleich (für alle Anfragen zusammen): jede Mail hält ihren fertigen Puffer (bis 25 MB), bis sie gesendet ist.
+   */
+  private dispatchForward(targets: Chat[], r: ForwardReady, gates: (() => void)[]): Promise<void> {
+    return Promise.all(targets.map(async (c, k) => {
+      try {
+        const tmp = r.bubbles.get(c.id);
+        await (tmp ? this.mailSlot(() => this.sendForwardMail(c, this.adapterFor(c), r.files, r.bodies, tmp)) : this.sendForwardMessenger(c, r.files, r.bodies));
+      } catch { console.warn(`[forward] Weiterleiten fehlgeschlagen (${c.network})`); } // Keine Chat-ID (enthält Adresse/Nummer); der Grund steht schon in finish()
+      finally { gates[k](); }
+    })).then(() => undefined);
+  }
+
+  /** Höchstens zwei Mail-Sendungen gleichzeitig, über alle Anfragen hinweg */
+  private readonly mailSlot = limiter(2);
+
+  /** Vorab-Prüfung ohne Netz und Speicher: Nachricht (404), Ziele (400), Verbindung jedes Ziels (409), grobe Größe nach den angegebenen Anhangsgrößen (413). Gates gibt es hier noch nicht. */
+  private prepareForward(msgId: string, chatIds: string[]): ForwardPrep {
+    const msg = this.store.getMessage(msgId);
+    if (!msg || msg.deleted) throw fail(404, 'Nachricht nicht gefunden');
+    // Dieselbe Begrenzung wie parseForwardTargets: der Hub kann auch von anderswo als der Route aufgerufen werden
+    const targets = [...new Set(chatIds)].slice(0, 20).map((id) => this.store.getChat(id)).filter((c): c is Chat => !!c);
+    if (!targets.length) throw fail(400, 'Kein Zielchat gewählt');
+    // Alle Ziele prüfen (map, nicht some): ist irgendein Konto nicht verbunden, wird nichts gesendet. Die Mail-Ziele werden hier einmal festgelegt.
+    const asMail = targets.map((c) => this.forwardsAsMail(c));
+    const mailTargets = targets.filter((_, i) => asMail[i]);
+    const mailIds = new Set(mailTargets.map((c) => c.id));
+    const signatureBytes = Math.max(0, ...mailTargets.map((c) => Buffer.byteLength(this.adapterFor(c).mailSignature?.() ?? '')));
+    if (mailIds.size && conservativeMailSize(msg.attachments.map((a) => ({ size: a.size || 0, nameBytes: Buffer.byteLength(safeFileName(a.name)) })), 0, 0, signatureBytes) > MAX_MAIL_ATTACHMENT_BYTES) throw tooBig();
+    return { msg, targets, mailIds, signatureBytes };
+  }
+
+  /** Geht eine Weiterleitung an diesen Chat als eine einzige Mail raus (Mail-Chat, Adapter kann sendForward)? Wirft 409, wenn das Konto nicht verbunden ist (gilt für jeden Chat). */
+  private forwardsAsMail(c: Chat): boolean {
+    // Gleiche Quelle wie bei „Neue Nachricht“: Status des Kontos, nicht nur ob der Adapter existiert
+    if (!this.adapters.has(c.accountId) || this.statuses.get(c.accountId)?.state !== 'connected') throw fail(409, 'Dieses Konto ist gerade nicht verbunden.');
+    return isMailChat(c) && !!this.adapterFor(c).sendForward;
+  }
+
+  /** Alle Anhänge der Nachricht laden (nötigenfalls vom Messenger oder Mailserver). Bei Mail-Zielen bricht das Laden mit 413 ab, sobald die Mail zu groß würde. */
+  private async loadForwardFiles(msg: Message, forMail: boolean, signatureBytes: number): Promise<OutgoingFile[]> {
+    const files: OutgoingFile[] = [];
+    for (let i = 0; i < msg.attachments.length; i++) {
+      const a = msg.attachments[i];
+      try { files.push(outgoingOf(a, await this.attachmentData(msg, i))); }
+      catch (e: any) { throw quietFail(502, `Anhang „${a.name}“ konnte nicht geladen werden: ${e?.message ?? e}`, e); }
+      if (forMail && conservativeMailSize(sizesOf(files), 0, 0, signatureBytes) > MAX_MAIL_ATTACHMENT_BYTES) throw tooBig();
+    }
+    return files;
+  }
+
+  /** Texte der Weiterleitung: text für Messenger-Ziele, mailText (immer mit Kopfblock, der Marker lässt den Retry die Weiterleitung erkennen) und html für Mail-Ziele */
+  private forwardBodies(msg: Message, source: Chat | null | undefined, hasMailTarget: boolean, text: string): ForwardBodies {
+    if (source && isMailChat(source)) {
+      // Mail-Quelle: Kopfblock mit Betreff für alle Ziele; eigener Name nur hier (bei Messengern wäre es die eigene Nummer)
+      const header = forwardHeader({ message: msg, chat: source, ownName: this.selfOf(source.accountId) });
+      const withHeader = forwardText(header, text);
+      const stored = msg.html ? this.store.readFile(msg.html) : null;
+      return { text: withHeader, mailText: withHeader, html: stored ? forwardHtml(header, stored.toString('utf8')) : undefined };
+    }
+    // Messenger-Quelle: nur Mail-Ziele bekommen einen Kopfblock (ohne Betreff), die Messenger-Ziele den Text wie er ist
+    return { text, mailText: hasMailTarget ? forwardText(forwardHeader({ message: msg }), text) : text };
+  }
+
+  /** Ein Messenger-Ziel: Text (als Bildunterschrift oder vorab), dann jede Datei einzeln. Was vor der Blase scheitert, endet als fehlgeschlagene Nachricht. */
+  private async sendForwardMessenger(c: Chat, files: OutgoingFile[], b: ForwardBodies): Promise<void> {
+    const cap = captionFor(b.text, files[0]);
+    // Ohne Bildunterschrift (Sprache, Audio, zu lang, keine Datei) geht der Text zuerst raus: bei langem Text ist er so besser lesbar.
+    // Ein Fehler beim Text darf die Dateien nicht abbrechen; er steht schon als fehlgeschlagene Blase im Chat (oder wird hier angelegt).
+    if (b.text && !cap) {
+      try { await this.sendText(c.id, b.text); }
+      catch (e) { this.failedBubble(c, b.text, undefined, e); }
+    }
+    // Jede Datei einzeln absichern, damit auch ein Fehler vor der Blase (Konvertierung, Speichern) die übrigen nicht verhindert
+    for (let i = 0; i < files.length; i++) { await this.sendOneForwardFile(c, files[i], i === 0 ? cap : undefined); }
+  }
+
+  private async sendOneForwardFile(c: Chat, file: OutgoingFile, caption: string | undefined): Promise<void> {
+    try { await (await this.sendFile(c.id, file, caption)).done; }
+    catch (e) {
+      console.warn(`[forward] Datei weiterleiten fehlgeschlagen (${c.network})`);
+      this.failedBubble(c, caption ?? '', file, e);
+    }
+  }
+
+  /**
+   * Scheitert etwas vor der eigentlichen Sendung (Konvertierung, Speichern), steht sonst nichts im Chat und nur eine Log-Zeile bleibt.
+   * Hier entsteht dann eine fehlgeschlagene Blase, die man erneut senden kann. Hat finish() schon eine angelegt (shown), passiert nichts.
+   * Eine nicht umgewandelte Sprachnachricht wird als normale Audiodatei abgelegt, damit der Neuversuch sie nicht unkodiert als Sprachnachricht schickt.
+   */
+  private failedBubble(chat: Chat, text: string, file: OutgoingFile | undefined, e: unknown) {
+    if ((e as { shown?: boolean } | null)?.shown) return;
+    try {
+      const tmp = this.pendingWith(chat, text, null, file ? [{ ...file, voice: false }] : []);
+      const msg = this.store.patchMessage(tmp.id, { status: 'failed' });
+      if (msg) this.emit({ type: 'message', message: { ...msg, error: 'Die Nachricht konnte nicht gesendet werden.' } });
+    } catch { console.warn(`[forward] ${chat.network}: fehlgeschlagene Nachricht konnte nicht angelegt werden`); }
+  }
+
+  /** Eine Mail mit Text, HTML und allen Anhängen; die Blase (mit gespeichertem HTML für den Neuversuch) gibt es schon */
+  private sendForwardMail(c: Chat, a: Adapter, files: OutgoingFile[], b: ForwardBodies, tmp: Message): Promise<Message | null> {
+    return this.finish(c, tmp, () => a.sendForward!(c.remoteId, { text: b.mailText, html: b.html, files, subjectPrefix: 'WG' }));
   }
 
   /** KI-Nachricht kennzeichnen: 🤖 als eigene Reaktion (Telegram erlaubt 🤖 nicht als Reaktion, dort steht es im Text) */
@@ -552,9 +763,9 @@ export class Hub {
     const chat = this.chatOrThrow(msg.chatId);
     if (chat.network === 'notes') return this.purge([msg.id]); // Notizen: ganz weg statt „Nachricht gelöscht“
     if (!msg.remoteId.startsWith('local-') && !msg.deleted) await this.adapterFor(chat).delete(chat.remoteId, msg.remoteId, forEveryone);
-    const m = this.store.patchMessage(messageId, { deleted: true, text: '', attachments: [] });
-    // Selbst gelöscht: auch die gespeicherten Fotos/Dateien entfernen (vorher blieben sie für immer im Speicher)
+    // Selbst gelöscht: auch die gespeicherten Fotos/Dateien und das Mail-HTML entfernen (vorher blieben sie für immer im Speicher)
     this.store.dropFilesOf(msg);
+    const m = this.store.patchMessage(messageId, { deleted: true, text: '', attachments: [] });
     if (m) this.emit({ type: 'message', message: m });
   }
 
@@ -790,7 +1001,7 @@ export class Hub {
         job.current = chat.title; this.emit({ type: 'broadcast', job: { ...job } });
         const first = (chat.peer?.name || chat.title).trim().split(/\s+/)[0] || '';
         try { await this.sendText(chat.id, text.replace(/\{name\}/gi, chat.kind === 'direct' ? first : '').replace(/[ \t]+([,.!?])/g, '$1').trim()); job.done++; }
-        catch (e: any) { job.failed++; console.warn(`[massen-nachricht] ${chat.network}: ${e?.message ?? e}`); }
+        catch (e: any) { job.failed++; console.warn(`[massen-nachricht] ${chat.network}${codeTag(e)}`); }
         this.emit({ type: 'broadcast', job: { ...job } });
         if (i < ids.length - 1) {
           const next = this.store.getChat(ids[i + 1])?.network;
@@ -884,7 +1095,7 @@ export class Hub {
     const tag = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && /^(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9_]{1,60}$/.test(String(v)) ? String(v) : '-';
     const tg = /^(?=[^A-Z]*[A-Z])[A-Z0-9_]{2,60}$/.test(String(e?.errorMessage)) ? String(e.errorMessage) : '-';
     console.error(`[${network}] ${fallback} (${tag(e?.name)}, code ${tag(e?.code)}, ${tg})`);
-    return fail(502, fallback);
+    return quietFail(502, fallback); // schon geloggt (ohne Freitext), der Handler muss es nicht noch einmal mit Stack tun
   }
 
   /** Vorhandener Einzelchat des Kontos mit dieser Nummer (z. B. Signal-UUID oder WhatsApp-LID mit bekannter Nummer) */

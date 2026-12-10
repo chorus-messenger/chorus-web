@@ -28,13 +28,16 @@ function toHintText(invalid: boolean, empty: boolean): string {
 }
 
 /** Formular „Neuer Empfänger“: Nummer, E-Mail-Adresse oder @Benutzername, Absenderkonto und bei E-Mail der Betreff */
-export function NewRecipient({ accounts, initial = '', onFound, onOpen, onClose }: Readonly<{
-  accounts: Account[]; initial?: string; onFound: (cs: Chat[]) => void; onOpen: (id: string) => void; onClose: () => void;
+export function NewRecipient({ accounts, initial = '', initialSubject = '', submitLabel, onFound, onOpen, onChat, onBusy, onClose }: Readonly<{
+  accounts: Account[]; initial?: string; /** Vorbelegter Betreff (nur bei E-Mail sichtbar) */ initialSubject?: string; /** Beschriftung des Absenden-Knopfs, Standard „Chat öffnen“ */ submitLabel?: string;
+  onFound: (cs: Chat[]) => void; onOpen?: (id: string) => void;
+  /** Statt den Chat zu öffnen: mit dem angelegten Chat weiterarbeiten (z. B. Weiterleiten). Ein Fehler bleibt im Formular stehen. */
+  onChat?: (c: Chat) => Promise<void> | void; /** Meldet, ab wann gesendet wird (Aufrufer sperrt dann Zurück und Schließen) */ onBusy?: (busy: boolean) => void; onClose: () => void;
 }>) {
   const uid = useId();
   const [to, setTo] = useState(initial);
   const [touched, setTouched] = useState(false);
-  const [subject, setSubject] = useState('');
+  const [subject, setSubject] = useState(initialSubject);
   const [acc, setAcc] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -66,6 +69,22 @@ export function NewRecipient({ accounts, initial = '', onFound, onOpen, onClose 
     prevN.current = n;
     setCount(countText(n));
   }, [n]);
+  // Beim Aushängen mitten im Senden die Sperre des Aufrufers wieder lösen
+  useEffect(() => { onBusy?.(busy); return () => { if (busy) onBusy?.(false); }; }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Erscheint das Betrefffeld erst nach Eingabe einer E-Mail-Adresse, kurz ansagen
+  const prevSubject = useRef(needsSubject);
+  useEffect(() => {
+    // An eine womöglich gleichzeitige Ansage der Kontenzahl anhängen, damit keine verloren geht
+    const txt = T('Betrefffeld eingeblendet');
+    if (needsSubject && !prevSubject.current) setCount((c) => (c.includes(txt) ? c : c ? `${c}. ${txt}` : txt));
+    prevSubject.current = needsSubject;
+  }, [needsSubject]);
+  // Ansage nach etwa 3 s leeren, damit sie beim erneuten Auftreten wieder vorgelesen wird
+  useEffect(() => {
+    if (!count) return;
+    const t = setTimeout(() => setCount(''), 3000);
+    return () => clearTimeout(t);
+  }, [count]);
   const invalid = touched && !kind;
   const noSubject = touched && needsSubject && !subject.trim();
 
@@ -81,7 +100,8 @@ export function NewRecipient({ accounts, initial = '', onFound, onOpen, onClose 
     try {
       const c = await api.startChat(chosen.id, to.trim(), needsSubject ? subject.trim() : undefined);
       onFound([c]);
-      if (alive.current) { onOpen(c.id); onClose(); }
+      if (onChat) { if (!alive.current) return; await onChat(c); if (alive.current) onClose(); }
+      else if (alive.current) { onOpen?.(c.id); onClose(); }
     } catch (ex: any) { if (alive.current) fail(ex.message); }
     finally { setBusy(false); }
   };
@@ -94,7 +114,7 @@ export function NewRecipient({ accounts, initial = '', onFound, onOpen, onClose 
           inputMode={kind === 'email' || chosen?.network === 'email' ? 'email' : 'text'}
           maxLength={MAX_TO} placeholder={placeholderFor(kind, chosen?.network)} value={to}
           aria-required="true" aria-invalid={invalid || undefined} aria-describedby={`${uid}-to-hint`}
-          onChange={(e) => { setTo(e.target.value); setErr(''); fieldAlert.clear(); }} onBlur={() => { if (to.trim()) setTouched(true); }} />
+          onChange={(e) => { setTo(e.target.value); setErr(''); setCount(''); fieldAlert.clear(); }} onBlur={() => { if (to.trim()) setTouched(true); }} />
         <small key={fieldAlert.n} id={`${uid}-to-hint`} className={invalid ? 'field-bad' : 'muted'} role={invalid ? fieldAlert.role : undefined}>
           {toHintText(invalid, !to.trim())}
         </small>
@@ -121,9 +141,9 @@ export function NewRecipient({ accounts, initial = '', onFound, onOpen, onClose 
       )}
 
       {err && <div ref={errBox} tabIndex={-1} className="error">{err}</div>}
-      <span role="status" className="sr-only">{busy ? T('Chat wird geöffnet …') : ''}</span>
+      <span role="status" className="sr-only">{busy ? (onChat ? T('Wird weitergeleitet …') : T('Chat wird geöffnet …')) : ''}</span>
       <span role="status" className="sr-only">{count}</span>
-      <button type="submit" className="btn primary" aria-disabled={busy} aria-busy={busy}>{busy && <span className="spinner" aria-hidden="true" />}{T('Chat öffnen')}</button>
+      <button type="submit" className="btn primary" aria-disabled={busy || undefined} aria-busy={busy}>{busy && <span className="spinner" aria-hidden="true" />}{submitLabel ?? T('Chat öffnen')}</button>
     </form>
   );
 }

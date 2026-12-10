@@ -214,8 +214,11 @@ export class Store {
   }
   /** Chat samt Nachrichten und gespeicherten Anhängen entfernen */
   deleteChat(id: string) {
-    const rows = this.q('SELECT attachments FROM messages WHERE chat_id=?').all(id) as { attachments: string }[];
-    for (const r of rows) for (const a of JSON.parse(r.attachments) as Attachment[]) if (a.fileId) this.deleteFile(a.fileId);
+    const rows = this.q('SELECT attachments, html FROM messages WHERE chat_id=?').all(id) as { attachments: string; html: string | null }[];
+    for (const r of rows) {
+      for (const a of JSON.parse(r.attachments) as Attachment[]) if (a.fileId) this.deleteFile(a.fileId);
+      if (r.html) this.deleteFile(r.html);
+    }
     const c = this.q('SELECT avatar_file_id, custom_avatar FROM chats WHERE id=?').get(id) as { avatar_file_id: string | null; custom_avatar: string | null } | undefined;
     if (c?.avatar_file_id) this.deleteFile(c.avatar_file_id);
     if (c?.custom_avatar) this.deleteFile(c.custom_avatar);
@@ -416,7 +419,18 @@ export class Store {
   /** Ersetzt eine temporäre (ausstehende) Nachricht durch die echte ID */
   renameMessage(oldId: string, newRemoteId: string, chatId: string): Message | null {
     const newId = `${chatId}:${newRemoteId}`;
-    if (this.getMessage(newId)) { this.q('DELETE FROM messages WHERE id=?').run(oldId); return this.getMessage(newId); }
+    const keep = this.getMessage(newId);
+    if (keep) {
+      // Die echte Nachricht gibt es schon: die Zeile der ausstehenden fällt weg, ihre Dateien auch (außer sie gehören nun der verbleibenden)
+      const old = this.getMessage(oldId);
+      this.q('DELETE FROM messages WHERE id=?').run(oldId);
+      if (old) {
+        const used = new Set(keep.attachments.map((a) => a.fileId).filter(Boolean));
+        for (const a of old.attachments) if (a.fileId && !used.has(a.fileId)) this.deleteFile(a.fileId);
+        if (old.html && old.html !== keep.html) this.deleteFile(old.html);
+      }
+      return keep;
+    }
     this.q('UPDATE messages SET id=?, remote_id=? WHERE id=?').run(newId, newRemoteId, oldId);
     return this.getMessage(newId);
   }
@@ -434,10 +448,13 @@ export class Store {
     const m = this.getMessage(id);
     if (!m) return;
     for (const a of m.attachments) if (a.fileId) this.deleteFile(a.fileId);
+    if (m.html) this.deleteFile(m.html);
     this.removeMessage(id);
   }
   /** Gespeicherte Anhänge einer Nachricht löschen, sofern keine andere Nachricht dieselbe Datei nutzt */
   dropFilesOf(m: Message) {
+    // Auch das gespeicherte Mail-HTML: Datei löschen und Verweis entfernen (COALESCE im Upsert kann ihn nicht leeren), sonst liefert /api/mailhtml es weiter
+    if (m.html) { this.deleteFile(m.html); this.q('UPDATE messages SET html=NULL WHERE id=?').run(m.id); }
     for (const a of m.attachments) {
       if (!a.fileId) continue;
       const other = this.q('SELECT 1 FROM messages WHERE id<>? AND attachments LIKE ? LIMIT 1').get(m.id, `%${a.fileId}%`);

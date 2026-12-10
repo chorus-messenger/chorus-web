@@ -905,6 +905,10 @@ html.bubbles-net .chat-view[data-net="demo"] { --bubble-out: var(--bubble-demo);
 .tr-chip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .via-chip { display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); margin: 0 12px 4px; padding: 4px 10px; white-space: nowrap; overflow: hidden; border-radius: 12px; background: var(--accent-soft); color: var(--ink-2); font-size: 13px; cursor: pointer; }
 @media (pointer: coarse) { .via-chip { min-height: 36px; } }
+.composer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding: 0 12px 4px; }
+.composer-meta .via-chip { margin: 0; max-width: 100%; min-width: 0; flex: 0 1 auto; }
+.fwd-chip { display: flex; align-items: center; gap: 6px; flex: none; margin: 0; padding: 4px 10px; white-space: nowrap; border-radius: 12px; background: var(--accent-soft); color: var(--ink-2); font-size: 13px; cursor: pointer; }
+.fwd-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .via-chip .dot { margin: 0; flex: none; }
 .via-chip span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .subject-field { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 12px 6px; }
@@ -1004,8 +1008,20 @@ html.bubbles-net .chat-view[data-net="demo"] { --bubble-out: var(--bubble-demo);
 .fwd-list label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .fwd-list label.on { background: var(--accent-soft); }
 .fwd-list label b { flex: 1; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fwd-list label small { color: var(--ink-3); flex: none; }
+.fwd-list label small { color: var(--ink-2); flex: none; }
 .fwd-list li.muted { padding: 10px 12px; }
+.fwd-sheet .muted { color: var(--ink-2); }
+.fwd-list label:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fwd-sheet .newchat-hint[aria-disabled="true"] { opacity: .5; cursor: default; }
+.fwd-list label.cap { opacity: .6; cursor: default; }
+.fwd-sheet .btn.primary[aria-disabled="true"] { opacity: .5; cursor: default; }
+.pane-chat:focus { outline: none; }
+.pane-chat:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+[data-id]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (pointer: coarse) { .fwd-chip, .fwd-list label, .fwd-sheet .btn.primary, .fwd-sheet .newchat-hint, .composer-meta .via-chip { min-height: 44px; } .fwd-sheet .icon-btn { min-width: 44px; min-height: 44px; } }
+.fwd-tools { display: flex; align-items: center; gap: 6px; }
+.fwd-tools .input { flex: 1; min-width: 0; }
+.fwd-sheet .newchat-hint:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fwd-sheet .btn.primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 
 /* Sende-Animation (web/src/sendAnim.ts): Eingabeleiste kurz milchig-durchsichtig, die Blase fliegt dahinter */

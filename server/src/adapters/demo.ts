@@ -5,6 +5,17 @@ import { normSubject } from '../mailtext.js';
 import type { AdapterFactory } from '../hub.js';
 import { deflateSync } from 'node:zlib';
 
+/** Kleines gültiges PDF mit einer leeren Seite (für den Demo-Anhang) */
+function demoPdf(): Buffer {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'];
+  let out = '%PDF-1.4\n'; const offs: number[] = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
 /** Einfarbiges PNG in gewünschter Größe (für Demo-Bilder) */
 function demoPng(w: number, h: number, rgb: [number, number, number]): Buffer {
   const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -113,7 +124,7 @@ export class DemoAdapter implements Adapter {
         this.ev.message({
           chatRemoteId: c.remoteId, remoteId: String(this.n++), senderId: who, senderName: who === 'me' ? 'Ich' : who,
           fromMe: who === 'me', ts: now - minAgo * 60_000, text, edited: false, deleted: false,
-          attachments: c.remoteId === 'mail-angebot' && text.startsWith('Hallo') ? [{ fileId: null, name: 'Angebot-2026-114.pdf', mime: 'application/pdf', size: 184_000, kind: 'file' }] : pic ? [{ fileId: null, name: `bild-${k}.png`, mime: 'image/png', size: 0, kind: 'image', ...(k % 30 === 7 ? {} : { width: w, height: h }), remoteRef: `${w}x${h}` }] : [],
+          attachments: c.remoteId === 'mail-angebot' && text.startsWith('Hallo') ? [{ fileId: null, name: 'Angebot-2026-114.pdf', mime: 'application/pdf', size: 184_000, kind: 'file', remoteRef: 'pdf' }] : pic ? [{ fileId: null, name: `bild-${k}.png`, mime: 'image/png', size: 0, kind: 'image', ...(k % 30 === 7 ? {} : { width: w, height: h }), remoteRef: `${w}x${h}` }] : [],
           status: who === 'me' ? 'read' : 'received', reactions: c.remoteId === 'familie' && text.startsWith('Bin dabei') ? [{ emoji: '❤️', senderId: 'Mama', fromMe: false }] : [],
         });
       }
@@ -149,12 +160,19 @@ export class DemoAdapter implements Adapter {
     this.reply(chat, f.voice ? 'Danke für die Sprachnachricht!' : 'Danke, hab die Datei bekommen');
     return this.uid();
   }
+  async sendForward(chat: string, f: { text: string; files: OutgoingFile[] }) {
+    const id = this.uid();
+    const fr = this.fresh.get(chat); if (fr) fr.sent = true;
+    this.reply(chat, f.files.length ? 'Danke, hab die Dateien bekommen' : 'Alles klar 👍');
+    return id;
+  }
   async react() {}
   async edit() {}
   async delete() {}
   async markRead() {}
   async loadHistory() {}
   async fetchAttachment(_c: string, _r: string, _i: number, att?: { remoteRef?: string }): Promise<Buffer> {
+    if (att?.remoteRef === 'pdf') return demoPdf();
     const m = /^(\d+)x(\d+)$/.exec(att?.remoteRef ?? '');
     if (!m) throw new Error('Keine Datei');
     await new Promise((r) => setTimeout(r, 150));

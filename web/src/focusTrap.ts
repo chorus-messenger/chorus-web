@@ -29,7 +29,7 @@ export function trapTab(e: React.KeyboardEvent, root: HTMLElement | null) {
 /** Beim Schließen eines Dialogs den Fokus zum Auslöser zurückgeben, wenn er sonst verloren wäre
  *  (nicht, wenn inzwischen etwas anderes, z. B. das Eingabefeld eines geöffneten Chats, den Fokus hat).
  *  Safari/iOS fokussiert Buttons beim Klick nicht (activeElement ist dann body): dafür den Auslöser über fallback nennen. */
-export function useReturnFocus(fallback?: () => HTMLElement | null) {
+export function useReturnFocus(fallback?: () => HTMLElement | null, preferFallback = false) {
   // Auslöser schon beim ersten Render erfassen: zum Zeitpunkt eines Effekts hat autoFocus den Fokus oft schon verschoben,
   // und unter StrictMode liefe ein Effekt doppelt (der zweite Lauf sähe den Dialog selbst)
   const [back] = useState(() => document.activeElement as HTMLElement | null);
@@ -39,8 +39,9 @@ export function useReturnFocus(fallback?: () => HTMLElement | null) {
     requestAnimationFrame(() => {
       const a = document.activeElement;
       if (a && a !== document.body) return;
-      const t = back && back !== document.body && back.isConnected ? back : fb.current?.();
+      // preferFallback: der Auslöser ist bekannt (z. B. Knopf statt zuvor aktivem Textfeld, dessen Fokus die Handy-Tastatur öffnet)
+      const t = (preferFallback ? fb.current?.() : null) ?? (back && back !== document.body && back.isConnected ? back : fb.current?.());
       t?.focus();
     });
-  }, [back]);
+  }, [back]); // eslint-disable-line react-hooks/exhaustive-deps
 }

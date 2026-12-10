@@ -304,7 +304,17 @@ export const api = {
   vote: (msgId: string, options: number[]) => req('POST', `/api/messages/${enc(msgId)}/vote`, { options }),
   sendPoll: (chatId: string, poll: { question: string; options: string[]; multi: boolean }) => req<Message>('POST', `/api/chats/${enc(chatId)}/poll`, poll),
   react: (msgId: string, emoji: string | null) => req('POST', `/api/messages/${enc(msgId)}/react`, { emoji }),
-  forward: (msgId: string, chatIds: string[]) => req<{ ok: boolean; count: number }>('POST', `/api/messages/${enc(msgId)}/forward`, { chatIds }),
+  // Mit Zeitlimit (große Anhänge über SMTP brauchen Zeit). Bei Abbruch bleibt offen, ob die Nachricht ankam: kein Retry.
+  forward: (msgId: string, chatIds: string[]) => {
+    const t = timeoutSignal(60_000);
+    return req<{ ok: boolean; count: number }>('POST', `/api/messages/${enc(msgId)}/forward`, { chatIds }, t.signal).catch((e) => {
+      // Zeitlimit oder 504 vom Gateway/Proxy: Ausgang offen, kein Retry
+      if (e?.name === 'TimeoutError' || e?.name === 'AbortError' || (e instanceof ApiError && e.status === 504)) throw new ApiError(504, T('Keine Antwort vom Server. Bitte im Zielchat prüfen, ob die Nachricht angekommen ist.'));
+      // 502: Die Servermeldung enthält Dateiname und Fehlertext und ist nicht übersetzbar
+      if (e instanceof ApiError && e.status === 502) throw new ApiError(502, T('Ein Anhang konnte nicht geladen werden. Bitte in den Zielchats prüfen, ob schon etwas angekommen ist.'), e.data);
+      throw e;
+    }).finally(t.clear);
+  },
   edit: (msgId: string, text: string) => req('PATCH', `/api/messages/${enc(msgId)}`, { text }),
   mark: (msgId: string, patch: { pinned?: boolean; starred?: boolean }) => req<Message>('POST', `/api/messages/${enc(msgId)}/mark`, patch),
   pinned: (chats: string[]) => req<Message[]>('GET', `/api/pinned?chats=${chats.map(enc).join(',')}`),
@@ -321,7 +331,13 @@ export const api = {
   broadcast: (chatIds: string[], text: string) => req<BroadcastJob>('POST', '/api/broadcast', { chatIds, text }),
   broadcastJob: () => req<BroadcastJob | null>('GET', '/api/broadcast'),
   stats: (year: number | 'all') => req<Stats>('GET', `/api/stats?year=${year}&tz=${new Date().getTimezoneOffset()}`),
-  startChat: (accountId: string, to: string, subject?: string) => req<Chat>('POST', `/api/accounts/${enc(accountId)}/start-chat`, { to, ...(subject !== undefined ? { subject } : {}) }),
+  startChat: (accountId: string, to: string, subject?: string) => {
+    const t = timeoutSignal(20_000);
+    return req<Chat>('POST', `/api/accounts/${enc(accountId)}/start-chat`, { to, ...(subject !== undefined ? { subject } : {}) }, t.signal).catch((e) => {
+      if (e?.name === 'TimeoutError' || e?.name === 'AbortError' || (e instanceof ApiError && e.status === 504)) throw new ApiError(504, T('Keine Antwort vom Server. Bitte noch einmal versuchen.'));
+      throw e;
+    }).finally(t.clear);
+  },
   senders: (chatId: string) => req<{ options: SenderOption[]; subject: string }>('GET', `/api/chats/${enc(chatId)}/senders`),
   sendFrom: (chatId: string, accountId: string, subject?: string) => req<Chat[]>('POST', `/api/chats/${enc(chatId)}/send-from`, { accountId, ...(subject !== undefined ? { subject } : {}) }),
   // Mit Zeitlimit: sonst bliebe die Sperre gegen Senden bei ausbleibender Antwort für immer. Ein später erfolgreicher

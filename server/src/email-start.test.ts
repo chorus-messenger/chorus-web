@@ -2,6 +2,7 @@ import { test, mock } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import nodemailer from 'nodemailer';
+import { simpleParser } from 'mailparser';
 import { EmailAdapter } from './adapters/email.js';
 import { threadKey } from './mailtext.js';
 import type { AdapterEvents } from './types.js';
@@ -1059,5 +1060,273 @@ test('send: unbekannte Chat-ID ergibt „Zu diesem Chat fehlt die Ursprungs-Mail
     const { a } = make();
     await assert.rejects(a.sendText('anna@example.de|0000000000', 'Hallo'), /Zu diesem Chat fehlt die Ursprungs-Mail/);
     assert.equal(smtp.sent.length, 0);
+  } finally { smtp.restore(); }
+});
+
+// ---------- sendForward ----------
+
+const pdf = (name: string, body = name) => ({ data: Buffer.from(`%PDF-${body}`), name, mime: 'application/pdf' });
+const three = () => [pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')];
+
+test('sendForward: 3 Anhänge ergeben genau eine Mail mit 3 Anhängen und dem Betreff „WG: <Betreff>“', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a } = make({ [key]: thread() });
+    await a.sendForward!(key, { text: 'Kopf\n\nText', files: three(), subjectPrefix: 'WG' });
+    assert.equal(smtp.sent.length, 1);
+    assert.equal(header(smtp.sent[0].raw, 'Subject'), 'WG: Angebot');
+    assert.deepEqual(smtp.sent[0].envelope.to, ['anna@example.de']);
+    const parsed = await simpleParser(smtp.sent[0].raw);
+    assert.deepEqual(parsed.attachments.map((x) => x.filename), ['a.pdf', 'b.pdf', 'c.pdf']);
+    assert.deepEqual(parsed.attachments.map((x) => x.content.toString()), ['%PDF-a.pdf', '%PDF-b.pdf', '%PDF-c.pdf']);
+    assert.match(parsed.text ?? '', /Kopf\s+Text/);
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: ein vorhandenes Präfix im Betreff wird nicht verdoppelt (Re: WG: x wird zu WG: x)', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Re: WG: Angebot');
+    const { a } = make({ [key]: thread({ subj: 'Re: WG: Angebot' }) });
+    await a.sendForward!(key, { text: 'x', files: [], subjectPrefix: 'WG' });
+    assert.equal(header(smtp.sent[0].raw, 'Subject'), 'WG: Angebot');
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: die zweite Sendung im selben Thread heißt „Re:“ und verweist mit In-Reply-To auf die erste', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a, last } = make({ [key]: thread() });
+    await a.sendForward!(key, { text: 'Eins', files: three(), subjectPrefix: 'WG' });
+    smtp.tick(2000);
+    const first = last()[key].lastMid!;
+    await a.sendForward!(key, { text: 'Zwei', files: [pdf('d.pdf')], subjectPrefix: 'WG' });
+    assert.equal(header(smtp.sent[0].raw, 'Subject'), 'WG: Angebot');
+    assert.equal(header(smtp.sent[1].raw, 'Subject'), 'Re: Angebot');
+    assert.equal(header(smtp.sent[1].raw, 'In-Reply-To'), first);
+    assert.equal((await simpleParser(smtp.sent[1].raw)).attachments.length, 1);
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: ohne subjectPrefix bleibt der Betreff unverändert, auch bei der ersten Mail', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a } = make({ [key]: thread() });
+    await a.sendForward!(key, { text: 'x', files: [pdf('a.pdf')] });
+    assert.equal(header(smtp.sent[0].raw, 'Subject'), 'Angebot');
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: mit html enthält die Mail einen HTML-Teil neben dem Text', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a } = make({ [key]: thread() });
+    await a.sendForward!(key, { text: 'Kopf', html: '<p>Original <b>fett</b></p>', files: [pdf('a.pdf')], subjectPrefix: 'WG' });
+    const raw = smtp.sent[0].raw.toString('utf8');
+    assert.match(raw, /^Content-Type: text\/html/mi);
+    assert.match(raw, /^Content-Type: text\/plain/mi);
+    const parsed = await simpleParser(smtp.sent[0].raw);
+    assert.match(String(parsed.html), /<p>Original <b>fett<\/b><\/p>/);
+    assert.equal(parsed.attachments.length, 1);
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: ohne html gibt es keinen text/html-Teil', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a } = make({ [key]: thread() });
+    await a.sendForward!(key, { text: 'Nur Text', files: three(), subjectPrefix: 'WG' });
+    assert.doesNotMatch(smtp.sent[0].raw.toString('utf8'), /^Content-Type: text\/html/mi);
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: die Signatur steht im Text und im HTML (vor </body>)', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const ev = { saveSession() {}, status() {}, log() {} } as unknown as AdapterEvents;
+    const a = new EmailAdapter({ ...cfg, signature: 'Max Muster' }, JSON.stringify({ boxes: {}, threads: { [key]: thread() } }), ev);
+    await a.sendForward!(key, { text: 'Kopf', html: '<html><body><p>x</p></body></html>', files: [], subjectPrefix: 'WG' });
+    const parsed = await simpleParser(smtp.sent[0].raw);
+    assert.match(parsed.text ?? '', /-- \s*\n?Max Muster/);
+    assert.match(String(parsed.html), /<p>x<\/p><br>-- <br>Max Muster<\/body>/);
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: CR/LF im Betreff des Threads erzeugt keinen zusätzlichen Header', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Hi');
+    const { a } = make({ [key]: thread({ subj: 'Hi\r\nBcc: evil@example.com' }) });
+    await a.sendForward!(key, { text: 'x', files: [], subjectPrefix: 'WG' });
+    const raw = smtp.sent[0].raw.toString('utf8');
+    const head = raw.slice(0, raw.indexOf('\r\n\r\n'));
+    assert.equal(header(smtp.sent[0].raw, 'Bcc'), undefined);
+    assert.doesNotMatch(head, /^Bcc:/mi);
+    assert.equal(header(smtp.sent[0].raw, 'Subject'), 'WG: Hi Bcc: evil@example.com');
+    assert.deepEqual(smtp.sent[0].envelope.to, ['anna@example.de']);
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: scheitert sendMail, bleibt der Thread unverändert und der Fehler kommt an', async () => {
+  const smtp = mockSmtp(new Error('Netz weg'));
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a, saved } = make({ [key]: thread() });
+    await assert.rejects(a.sendForward!(key, { text: 'x', files: three(), subjectPrefix: 'WG' }), /E-Mail nicht gesendet: Netz weg/);
+    smtp.tick(2000);
+    assert.equal(saved.length, 0);
+    // Der Betreff blieb änderbar, weil nichts rausging
+    assert.equal((await a.retitle(key, 'Rechnung')).title, 'Rechnung');
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: unbekannte Chat-ID ergibt „Zu diesem Chat fehlt die Ursprungs-Mail“', async () => {
+  const smtp = mockSmtp();
+  try {
+    const { a } = make();
+    await assert.rejects(a.sendForward!('anna@example.de|0000000000', { text: 'x', files: [] }), /Zu diesem Chat fehlt die Ursprungs-Mail/);
+    assert.equal(smtp.sent.length, 0);
+  } finally { smtp.restore(); }
+});
+
+test('sendForward: nach retitle heißt die erste Mail „WG: <neuer Betreff>“', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Alt');
+    const { a } = make({ [key]: thread({ subj: 'Alt' }) });
+    const t = await a.retitle(key, 'Neu');
+    await a.sendForward!(t.remoteId, { text: 'Kopf', files: [pdf('a.pdf')], subjectPrefix: 'WG' });
+    assert.equal(header(smtp.sent[0].raw, 'Subject'), 'WG: Neu');
+  } finally { smtp.restore(); }
+});
+
+// ---------- Ablage in „Gesendet“: Speichergrenze, send() wartet nie ----------
+
+test('keepForSent: kehrt sofort zurück, auch wenn das Ablegen hängt, und zählt die gehaltenen Bytes', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { a } = make();
+    const ad = a as any;
+    ad.storeSent = () => new Promise(() => {}); // hängt für immer (IMAP ohne Antwort)
+    ad.keepForSent('<m1@x>', Buffer.alloc(10));
+    assert.equal(ad.sentPending, 10);
+    mock.timers.tick(5000);
+    assert.equal(ad.sentPending, 10); // bleibt gezählt, solange das Ablegen läuft
+  } finally { mock.timers.reset(); }
+});
+
+test('keepForSent: über der Speichergrenze wird das Ablegen übersprungen, ohne Inhalt geloggt, und nichts zusätzlich gehalten', () => {
+  const logs: string[] = [];
+  const ev = { saveSession() {}, status() {}, log: (m: string) => logs.push(m) } as unknown as AdapterEvents;
+  const a = new EmailAdapter(cfg, null, ev);
+  const ad = a as any;
+  ad.sentPending = EmailAdapter.SENT_PENDING_MAX - 5;
+  ad.keepForSent('<geheim@example.de>', Buffer.alloc(10));
+  assert.equal(ad.sentPending, EmailAdapter.SENT_PENDING_MAX - 5);
+  assert.deepEqual(logs, ['[email] Gesendet-Ablage übersprungen (Speichergrenze)']);
+});
+
+// ---------- send(): SMTP-Fristen, kein Warten auf IMAP ----------
+
+test('send: der SMTP-Transport bekommt Fristen für Verbindung, Begrüßung und Socket', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  let opts: any;
+  const spy = mock.method(nodemailer, 'createTransport', (o: unknown) => { opts = o; return { sendMail: async () => ({}), close() {} }; });
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a } = make({ [key]: thread() });
+    await a.sendText(key, 'Hallo');
+    assert.equal(opts.connectionTimeout, 30_000);
+    assert.equal(opts.greetingTimeout, 30_000);
+    assert.equal(opts.socketTimeout, 300_000);
+  } finally { spy.mock.restore(); mock.timers.reset(); }
+});
+
+test('send: sendForward kehrt zurück, auch wenn das Ablegen in „Gesendet“ ewig hängt, und der Thread ist aktualisiert', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a, saved } = make({ [key]: thread() });
+    (a as any).storeSent = () => new Promise(() => {});
+    const id = await a.sendForward!(key, { text: 'Kopf', files: [pdf('a.pdf')], subjectPrefix: 'WG' });
+    assert.ok(id);
+    assert.equal(smtp.sent.length, 1);
+    smtp.tick(2000); // Speichern der Sitzung ist verzögert, das Ablegen (5 s) läuft noch nicht
+    assert.ok(saved.length >= 1);
+    assert.equal((a as any).sentPending, smtp.sent[0].raw.length);
+  } finally { smtp.restore(); }
+});
+
+test('keepForSent: nach erfolgreichem Ablegen wird der Zähler wieder freigegeben', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { a } = make();
+    const ad = a as any;
+    ad.storeSent = () => Promise.resolve();
+    ad.keepForSent('<m1@x>', Buffer.alloc(10));
+    assert.equal(ad.sentPending, 10);
+    mock.timers.tick(5000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(ad.sentPending, 0);
+  } finally { mock.timers.reset(); }
+});
+
+test('keepForSent: scheitert das Ablegen, wird der Zähler freigegeben, nur die Meldung (ohne Adresse im Text des Aufrufers) geloggt und nichts wirft', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const logs: string[] = [];
+    const ev = { saveSession() {}, status() {}, log: (m: string) => logs.push(m) } as unknown as AdapterEvents;
+    const a = new EmailAdapter(cfg, null, ev);
+    const ad = a as any;
+    ad.storeSent = () => Promise.reject(new Error('IMAP weg'));
+    ad.keepForSent('<m1@x>', Buffer.alloc(10));
+    mock.timers.tick(5000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(ad.sentPending, 0);
+    assert.deepEqual(logs, ['Gesendet ablegen: IMAP weg']);
+  } finally { mock.timers.reset(); }
+});
+
+test('keepForSent: genau an der Grenze (Summe = 64 MiB) wird noch abgelegt, ein Byte mehr wird übersprungen', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const logs: string[] = [];
+    const ev = { saveSession() {}, status() {}, log: (m: string) => logs.push(m) } as unknown as AdapterEvents;
+    const ad = new EmailAdapter(cfg, null, ev) as any;
+    ad.storeSent = () => new Promise(() => {});
+    ad.sentPending = EmailAdapter.SENT_PENDING_MAX - 10;
+    ad.keepForSent('<a@x>', Buffer.alloc(10));
+    assert.equal(ad.sentPending, EmailAdapter.SENT_PENDING_MAX);
+    assert.equal(logs.length, 0);
+    ad.keepForSent('<b@x>', Buffer.alloc(1));
+    assert.equal(ad.sentPending, EmailAdapter.SENT_PENDING_MAX);
+    assert.equal(logs.length, 1);
+    assert.equal(EmailAdapter.SENT_PENDING_MAX, 64 * 1024 * 1024);
+  } finally { mock.timers.reset(); }
+});
+
+test('mailSignature: liefert die getrimmte Signatur, ohne Signatur undefined', () => {
+  const ev = { saveSession() {}, status() {}, log() {} } as unknown as AdapterEvents;
+  assert.equal(new EmailAdapter({ ...cfg, signature: '  Max Muster \n' }, null, ev).mailSignature(), 'Max Muster');
+  assert.equal(new EmailAdapter({ ...cfg, signature: '   ' }, null, ev).mailSignature(), undefined);
+  assert.equal(new EmailAdapter(cfg, null, ev).mailSignature(), undefined);
+});
+
+test('sendForward: in einen Thread, der schon eine Mail hat, bleibt der Betreff ohne „WG:“ (Antwort im bestehenden Thread)', async () => {
+  const smtp = mockSmtp();
+  try {
+    const key = threadKey('anna@example.de', 'Angebot');
+    const { a } = make({ [key]: thread({ lastMid: '<1@x>', refs: ['<1@x>'], lastTs: 5 }) });
+    await a.sendForward!(key, { text: 'Kopf', files: [pdf('a.pdf')], subjectPrefix: 'WG' });
+    const subject = header(smtp.sent[0].raw, 'Subject')!;
+    assert.doesNotMatch(subject, /WG/);
+    assert.match(subject, /Angebot/);
+    assert.equal(header(smtp.sent[0].raw, 'In-Reply-To'), '<1@x>');
   } finally { smtp.restore(); }
 });

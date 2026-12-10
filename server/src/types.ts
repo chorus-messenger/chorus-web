@@ -255,6 +255,10 @@ export interface Adapter {
   logout(): Promise<void>;
   /** Profil eines Chats: Nummer, Status, Bild … (so weit der Messenger es hergibt) */
   contactInfo?(chatRemoteId: string, kind: Chat['kind']): Promise<ContactInfo & { avatar?: Buffer | null }>;
+  /** E-Mail: Nachricht mit allen Anhängen als eine einzige Mail weiterleiten (statt einer Mail je Datei). Der Text enthält schon den Kopfblock. */
+  sendForward?(chatRemoteId: string, f: { text: string; html?: string; files: OutgoingFile[]; subjectPrefix?: string }): Promise<string>;
+  /** E-Mail: Signatur des Kontos, die jede Mail anhängt (für die Größenprüfung vor dem Senden) */
+  mailSignature?(): string | undefined;
   /** E-Mail: Mails eines Chats auf dem Server archivieren bzw. zurück in den Posteingang */
   archiveChat?(chatRemoteId: string, archived: boolean): Promise<void>;
   /** E-Mail: Mails eines Chats in den Papierkorb */

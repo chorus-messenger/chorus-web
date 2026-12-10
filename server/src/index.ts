@@ -1,6 +1,6 @@
 import { linkPreview, previewImage } from './linkpreview.js';
 import { createHash, randomUUID } from 'node:crypto';
-import type { Chat, Message, OutgoingFile } from './types.js';
+import type { Chat, Message } from './types.js';
 import { createRequire } from 'node:module';
 import { Push } from './push.js';
 import Fastify, { type FastifyRequest, type FastifyReply } from 'fastify';
@@ -43,6 +43,7 @@ import { exportZip, slug } from './export.js';
 import * as totp from './totp.js';
 import { Pairings, avatarSig, checkAvatarSig, checkMediaSig, mediaSig, viewableIndex, cleanSettings, matchDevice, newToken, plain, profileOfToken, watchChats, watchMessage, type WatchDevice, type WatchMsg } from './watch.js';
 import { loggerOptions, quietNotFound } from './logreq.js';
+import { logServerError, parseForwardTargets } from './forward.js';
 
 const VERSION = '0.7.0';
 const PORT = Number(process.env.PORT ?? 8080);
@@ -631,39 +632,10 @@ async function uploadChat(req: FastifyRequest) {
 // (native Weiterleitung gibt es nur innerhalb desselben Messengers und Kontos; so verhält es sich überall gleich).
 app.post('/api/messages/:id/forward', async (req) => {
   const h = H(req);
-  const msg = h.store.getMessage((req.params as any).id);
-  if (!msg || msg.deleted) throw Object.assign(new Error('Nachricht nicht gefunden'), { statusCode: 404 });
-  const ids = [...new Set(((req.body as any)?.chatIds ?? []) as string[])].filter((c) => typeof c === 'string' && h.store.getChat(c)).slice(0, 20);
-  if (!ids.length) throw Object.assign(new Error('Kein Zielchat gewählt'), { statusCode: 400 });
-  const text = (msg.text || '').trim();
-  const files: OutgoingFile[] = [];
-  // Alle Zielchats reservieren, bevor das erste await kommt (Anhang laden); freigegeben wird nach der jeweiligen Sendung
-  const gates = ids.map((id) => { let release!: () => void; const wait = new Promise<void>((r) => { release = r; }); void h.hold(id, () => wait); return release; });
-  try {
-    for (let i = 0; i < msg.attachments.length; i++) {
-      const a = msg.attachments[i];
-      let data: Buffer;
-      try { data = await h.attachmentData(msg, i); }
-      catch (e: any) { throw Object.assign(new Error(`Anhang „${a.name}“ konnte nicht geladen werden: ${e?.message ?? e}`), { statusCode: 502 }); }
-      files.push({ data, name: a.name || 'datei', mime: a.mime || 'application/octet-stream', voice: a.kind === 'voice', durationSec: a.durationSec,
-        ...(a.width && a.height ? { width: a.width, height: a.height } : {}) });
-    }
-    if (!text && !files.length) throw Object.assign(new Error('Nichts zum Weiterleiten'), { statusCode: 400 });
-  } catch (e) { for (const r of gates) r(); throw e; }
-  // Pro Ziel der Reihe nach (Reihenfolge der Anhänge bleibt), Ziele parallel. Fehler zeigt die Nachricht selbst als „fehlgeschlagen“.
-  ids.forEach((id, k) => {
-    void (async () => {
-      try {
-        if (!files.length) { await h.sendText(id, text); return; }
-        // Text als Bildunterschrift des ersten Anhangs; Sprachnachrichten haben keine Unterschrift, dann Text extra
-        const capFirst = !!text && !files[0].voice;
-        for (let i = 0; i < files.length; i++) await (await h.sendFile(id, files[i], i === 0 && capFirst ? text : undefined)).done;
-        if (text && !capFirst) await h.sendText(id, text);
-      } catch (e: any) { req.log.warn({ id, err: e?.message }, 'Weiterleiten fehlgeschlagen'); }
-      finally { gates[k](); }
-    })();
-  });
-  return { ok: true, count: ids.length };
+  // Formfehler (400) kommen vor „Nachricht unbekannt“ (404): sie sind Fehler des Clients, nicht des Servers; ob Nachricht und Chats existieren, prüft der Hub
+  const ids = parseForwardTargets((req.body as any)?.chatIds);
+  const r = await h.forwardMessage((req.params as any).id, ids);
+  return { ok: true, count: r.count };
 });
 /** Umfrage erstellen und abstimmen (Telegram, WhatsApp, Signal) */
 app.post('/api/chats/:id/poll', async (req) => {
@@ -1680,7 +1652,7 @@ if (existsSync(WEB_DIR)) {
 
 app.setErrorHandler((err: any, _req, reply) => {
   const code = err.statusCode && err.statusCode >= 400 ? err.statusCode : 500;
-  if (code >= 500) app.log.error(err);
+  if (code >= 500) logServerError(app.log, err);
   reply.code(code).send({ error: err.message || (code >= 500 ? 'Unbekannter Fehler auf dem Server' : 'Fehler'), ...(err.shown ? { shown: true } : {}) });
 });
 

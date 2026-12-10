@@ -4,7 +4,7 @@ import { NETWORKS, accountName } from './util';
 import { useOutbox } from './outbox';
 
 /** E-Mail-Chat (bei Demo: Chat mit Gegenüber) */
-const isMailChat = (c: Chat) => c.network === 'email' || (c.network === 'demo' && !!c.peer);
+export const isMailChat = (c: Chat) => c.network === 'email' || (c.network === 'demo' && !!c.peer);
 
 // Chats, deren Betreff gerade gespeichert wird. Modulweit, damit die Sperre auch bleibt, wenn das Betreff-Feld
 // inzwischen ausgehängt wurde (Wechsel des Sendeziels, Navigation) und die Speicherung noch läuft.
