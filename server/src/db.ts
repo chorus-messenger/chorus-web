@@ -492,13 +492,20 @@ export class Store {
     return r ? this.rowToMsg(r) : null;
   }
   /** Volltextsuche über Text, Abschrift, Übersetzung und Dateinamen; optional nur bestimmte Chats */
-  search(q: string, limit = 50, chatIds?: string[], beforeTs?: number): Message[] {
+  search(q: string, limit = 50, chatIds?: string[], beforeTs?: number, opts?: { unreadOnly?: boolean; accountIds?: string[] }): Message[] {
     const like = '%' + q.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
     const inChats = chatIds ? `AND chat_id IN (${chatIds.map(() => '?').join(',') || "''"})` : '';
-    return this.q(`SELECT * FROM messages WHERE deleted=0 ${inChats} ${beforeTs ? 'AND ts<?' : ''}
+    const acc = opts?.accountIds?.length ? opts.accountIds : null;
+    // Konten: nur Chats dieser Konten. Ungelesen: die neuesten `chats.unread` eingehenden, nicht gelöschten Nachrichten je Chat (wie hub.markRead)
+    const byAccount = acc ? `AND chat_id IN (SELECT id FROM chats WHERE account_id IN (${acc.map(() => '?').join(',')}))` : '';
+    const unreadOnly = opts?.unreadOnly ? `AND id IN (SELECT id FROM (SELECT m2.id AS id, c.unread AS u,
+        ROW_NUMBER() OVER (PARTITION BY m2.chat_id ORDER BY m2.ts DESC, m2.id DESC) AS rn
+        FROM messages m2 JOIN chats c ON c.id = m2.chat_id
+        WHERE c.unread > 0 AND m2.from_me = 0 AND m2.deleted = 0) WHERE rn <= u)` : '';
+    return this.q(`SELECT * FROM messages WHERE deleted=0 ${inChats} ${byAccount} ${unreadOnly} ${beforeTs ? 'AND ts<?' : ''}
       AND (text LIKE ? ESCAPE '\\' OR transcript LIKE ? ESCAPE '\\' OR translation LIKE ? ESCAPE '\\'
         OR EXISTS (SELECT 1 FROM json_each(attachments) WHERE json_extract(value, '$.name') LIKE ? ESCAPE '\\'))
-      ORDER BY ts DESC LIMIT ?`).all(...([...(chatIds ?? []), ...(beforeTs ? [beforeTs] : []), like, like, like, like, limit] as unknown[])).map((r) => this.rowToMsg(r))
+      ORDER BY ts DESC LIMIT ?`).all(...([...(chatIds ?? []), ...(acc ?? []), ...(beforeTs ? [beforeTs] : []), like, like, like, like, limit] as unknown[])).map((r) => this.rowToMsg(r))
       // Dateinamen: nur echte Treffer im Namen, nicht in Typ/IDs
       .filter((m) => [m.text, m.transcript, m.translation].some((t) => t?.toLowerCase().includes(q.toLowerCase())) || m.attachments.some((a) => a.name?.toLowerCase().includes(q.toLowerCase())));
   }

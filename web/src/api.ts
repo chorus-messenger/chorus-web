@@ -380,7 +380,7 @@ export const api = {
       throw e;
     }).finally(t.clear);
   },
-  search: (q: string, chats?: string[]) => req<Message[]>('GET', `/api/search?q=${encodeURIComponent(q)}${chats ? `&chats=${chats.map(enc).join(',')}` : ''}`),
+  search: (q: string, chats?: string[], opts?: { unread?: boolean; accounts?: string[] }) => req<Message[]>('GET', `/api/search?q=${encodeURIComponent(q)}${chats ? `&chats=${chats.map(enc).join(',')}` : ''}${opts?.unread ? '&unread=1' : ''}${opts?.accounts?.length ? `&accounts=${opts.accounts.map(enc).join(',')}` : ''}`),
 
   ai: {
     settings: () => req<AiSettings>('GET', '/api/ai/settings'),

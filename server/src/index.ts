@@ -1447,10 +1447,19 @@ app.get('/api/keep-deleted', async (req) => ({ on: H(req).keepDeleted }));
 app.put('/api/keep-deleted', async (req) => { H(req).keepDeleted = !!(req.body as any)?.on; return { on: H(req).keepDeleted }; });
 
 app.get('/api/search', async (req) => {
-  const qs = req.query as { q?: string; chats?: string; before?: string };
+  const qs = req.query as { q?: string; chats?: string; before?: string; unread?: string; accounts?: string };
   const q = String(qs.q ?? '').trim();
-  const chats = qs.chats ? String(qs.chats).split(',').filter(Boolean) : undefined;
-  return q.length < 2 ? [] : H(req).store.search(q, 60, chats, qs.before ? Number(qs.before) : undefined);
+  // Listen begrenzen: jede ID höchstens 200 Zeichen, höchstens 200 Einträge (sonst zu viele SQL-Platzhalter)
+  const idList = (v: unknown, name: string): string[] | undefined => {
+    if (!v) return undefined;
+    const ids = String(v).split(',').filter(Boolean);
+    if (ids.length > 200 || ids.some((i) => i.length > 200)) throw Object.assign(new Error(`Parameter „${name}“ ist zu lang.`), { statusCode: 400 });
+    return ids;
+  };
+  const chats = idList(qs.chats, 'chats');
+  const accounts = idList(qs.accounts, 'accounts');
+  const unreadOnly = qs.unread === '1' || qs.unread === 'true';
+  return q.length < 2 ? [] : H(req).store.search(q, 60, chats, qs.before ? Number(qs.before) : undefined, { unreadOnly, accountIds: accounts });
 });
 /** Galerie: ?kind=media|files|voice|links|starred&chats=a,b&before=ts */
 app.get('/api/gallery', async (req) => {

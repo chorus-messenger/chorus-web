@@ -36,11 +36,11 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     const seen = new Set<string>();
-    if (sender && !s) return chats.filter((c) => mailKey(c) === sender && (c.lastTs > 0 || c.id === active));
+    if (sender && !s) return chats.filter((c) => mailKey(c) === sender && (c.lastTs > 0 || c.id === active) && (!filter.unread || c.unread > 0 || c.id === active) && (!filter.accs.length || filter.accs.includes(c.accountId)));
     const list = chats.filter((c) =>
       (c.lastTs > 0 || c.id === active || !!s) &&
       (s ? true : filter.archived ? !!c.archived : !c.archived) &&
-      (!filter.unread || c.unread > 0) &&
+      (!filter.unread || c.unread > 0 || c.id === active) &&
       (!filter.accs.length || filter.accs.includes(c.accountId)) &&
       (!s || c.title.toLowerCase().includes(s) || (c.peer?.name ?? '').toLowerCase().includes(s) || (c.peer?.id ?? '').includes(s) || (c.netTitle ?? '').toLowerCase().includes(s) || c.lastText.toLowerCase().includes(s)))
       .filter((c) => { if (!c.link || (groups.get(c.link)?.length ?? 0) < 2) return true; if (seen.has(c.link)) return false; seen.add(c.link); return true; })
@@ -67,15 +67,24 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
 
   // Nachrichten durchsuchen (ab 2 Zeichen) und KI-Suche
   const [hits, setHits] = useState<Message[]>([]);
+  const unreadOnly = filter.unread;
+  const accIds = filter.accs.join(',');
+  // Für welchen Schlüssel (Begriff + Filter) die Treffer gelten; erst dann wird das Ergebnis angesagt
+  const [hitsFor, setHitsFor] = useState('');
+  const hitsKey = `${q.trim()}|${unreadOnly}|${accIds}`;
   const [aiRes, setAiRes] = useState<{ q: string; answer: string; messages: Message[]; scope: string } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const byId = useMemo(() => new Map(chats.map((c) => [c.id, c])), [chats]);
   useEffect(() => {
     const s = q.trim();
-    if (s.length < 2) { setHits([]); return; }
-    const t = setTimeout(() => api.search(s).then(setHits).catch(() => setHits([])), 250);
-    return () => clearTimeout(t);
-  }, [q]);
+    if (s.length < 2) { setHits([]); setHitsFor(''); return; }
+    const key = `${s}|${unreadOnly}|${accIds}`;
+    // Filter „Ungelesen“ und Kontenfilter gelten auch für die Nachrichtentreffer; veraltete Antworten werden verworfen
+    let stale = false;
+    const t = setTimeout(() => api.search(s, undefined, { unread: unreadOnly, accounts: accIds ? accIds.split(',') : undefined })
+      .then((r) => { if (!stale) { setHits(r); setHitsFor(key); } }).catch(() => { if (!stale) { setHits([]); setHitsFor(key); } }), 250);
+    return () => { stale = true; clearTimeout(t); };
+  }, [q, unreadOnly, accIds]);
   useEffect(() => { if (aiRes && aiRes.q !== q.trim()) setAiRes(null); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   const askAi = async () => {
     const s = q.trim(); if (s.length < 3 || aiBusy) return;
@@ -85,6 +94,8 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
     finally { setAiBusy(false); }
   };
 
+  // Ansage für Screenreader: erst, wenn die Treffer zum aktuellen Begriff und Filter passen
+  const announce = q.trim().length < 2 || hitsFor !== hitsKey ? '' : !shown.length && !hits.length ? (filterActive ? T('Nichts gefunden. Filter ist aktiv.') : T('Nichts gefunden.')) : T('Treffer: {0}', shown.length + hits.length);
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(''), 2200); };
   const toggleAcc = (id: string) => setFilter({ ...filter, accs: filter.accs.includes(id) ? filter.accs.filter((x) => x !== id) : [...filter.accs, id] });
 
@@ -208,7 +219,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
           ) : <h1>{T('Chats')}</h1>}
           {!(sender && !q) && <div className="row">
             <button className="icon-btn" onClick={onGallery} title={T('Medien, Dateien, Links und Gemerktes')} aria-label={T('Galerie')}><Icon name="gallery" /></button>
-            <button className={`icon-btn ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label="Filter" aria-pressed={showFilters}><Icon name="filter" /></button>
+            <button className={`icon-btn ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label={filterActive ? T('Filter aktiv') : T('Filter')} aria-expanded={showFilters} aria-controls="chat-filters"><Icon name="filter" /></button>
             <button className="icon-btn" onClick={() => setSel(new Set())} title={T('Auswählen')} aria-label={T('Auswählen')}><Icon name="select" /></button>
             {!filter.archived && archivedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, archived: true })} title={T('Archiv ({0})', archivedCount)} aria-label={T('Archiv')}><Icon name="archive" /></button>}
             <button data-opener="new-chat" className={`btn small primary new-btn ${newCompact ? 'compact' : ''}`} onClick={onNew} title={T('Neue Nachricht')} aria-label={T('Neue Nachricht')}><Icon name="edit" size={16} /><span className="new-btn-label">{T('Neue Nachricht')}</span></button>
@@ -218,10 +229,10 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
       )}
       <div className="search" ref={searchRef}>
         <Icon name="search" size={18} />
-        <input placeholder={T('Suchen')} value={q} onChange={(e) => setQ(e.target.value)} />
-        {q && <button className="icon-btn small" onClick={() => setQ('')}><Icon name="close" size={16} /></button>}
+        <input placeholder={T('Suchen')} aria-label={T('Suchen')} value={q} onChange={(e) => setQ(e.target.value)} />
+        {q && <button className="icon-btn small" onClick={() => setQ('')} aria-label={T('Suche löschen')}><Icon name="close" size={16} /></button>}
       </div>
-      {showFilters && <fieldset className="filters" aria-label="Filter">
+      {showFilters && <fieldset className="filters" id="chat-filters" aria-label={T('Filter')}>
         <div className="row gap">
           <button className={`pill ${!filter.unread && !filter.accs.length ? 'on' : ''}`} onClick={() => setFilter({ ...filter, unread: false, accs: [] })} aria-pressed={!filter.unread && !filter.accs.length}>{T('Alle')}</button>
           <button className={`pill ${filter.unread ? 'on' : ''}`} onClick={() => setFilter({ ...filter, unread: !filter.unread })} aria-pressed={filter.unread}>{T('Ungelesen')}</button>
@@ -242,6 +253,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
           <span><b>{accountTitle(a, accounts)}</b>: {a.status.state === 'qr' || a.status.state === 'need_input' ? T('Anmeldung nicht abgeschlossen') : (a.status.message && serverText(a.status.message)) || T('nicht verbunden')}{T('. Tippen zum Beheben.')}</span>
         </button>
       ))}
+      <output className="sr-only" aria-live="polite" aria-atomic="true">{announce}</output>
       <ul className="chats" ref={listRef}>
         {shown.map((c) => <ChatListItem key={c.id} c={c} active={c.id === active || (!!active && !!(c as { groupIds?: string[] }).groupIds?.includes(active))} selecting={!!sel} selected={!!sel?.has(c.id)} onAct={rowAct} onClick={rowClick} onLong={rowLong} />)}
         {q.trim().length >= 2 && (
@@ -264,7 +276,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
         )}
         {!shown.length && !hits.length && (
           <li className="list-empty">
-            {accounts.length ? (q ? T('Nichts gefunden.') : filter.archived ? T('Das Archiv ist leer.') : T('Keine Chats in dieser Ansicht.')) : (
+            {accounts.length ? (q ? (filterActive ? T('Nichts gefunden. Filter ist aktiv.') : T('Nichts gefunden.')) : filter.archived ? T('Das Archiv ist leer.') : T('Keine Chats in dieser Ansicht.')) : (
               <>
                 <p>{T('Noch kein Messenger verbunden.')}</p>
                 <button className="btn primary" onClick={onAdd}>{T('Jetzt verbinden')}</button>
