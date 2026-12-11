@@ -2,16 +2,24 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { Store } from './db.js';
 import type { Message } from './types.js';
 
+/** Dienste, die die Textaufgaben übernehmen können */
+export const AI_PROVIDERS = ['anthropic', 'openai', 'openrouter', 'mistral'] as const;
+export type AiProvider = typeof AI_PROVIDERS[number];
+
 /** KI-Einstellungen, verschlüsselt im Tresor (Tabelle settings) */
 export interface AiSettings {
   /** Welcher Anbieter die Textaufgaben übernimmt */
-  provider: 'anthropic' | 'openai';
+  provider: AiProvider;
   anthropicKey: string;
   model: string;
   openaiKey: string;
   openaiModel: string;
   /** Leer = api.openai.com; sonst ein OpenAI-kompatibler Dienst (Ollama, LM Studio, OpenRouter …) */
   openaiBase: string;
+  openrouterKey: string;
+  openrouterModel: string;
+  mistralKey: string;
+  mistralModel: string;
   elevenKey: string;
   voiceId: string;
   voiceName: string;
@@ -26,8 +34,99 @@ export interface AiSettings {
   /** Dezenter Hinweis an Nachrichten mit Termin, Aufgabe oder Einkauf (lokal erkannt, KI erst per Tipp) */
   detectHints: 'on' | 'off';
 }
+/** Schlüsselfelder: leer = unverändert, null = löschen; nie an den Browser */
+const SECRET_KEYS = ['anthropicKey', 'elevenKey', 'openaiKey', 'openrouterKey', 'mistralKey'] as const satisfies readonly (keyof AiSettings)[];
+const MODEL_KEYS = ['openaiModel', 'openrouterModel', 'mistralModel'] as const satisfies readonly (keyof AiSettings)[];
+/** Erlaubte Modellnamen: gilt für Eingaben und für Listen der Dienste */
+const MODEL_NAME = /^[A-Za-z0-9._:/@+-]+$/;
+const validModelName = (s: string) => s.length <= 200 && MODEL_NAME.test(s);
+const MAX_MODELS_BYTES = 8 * 1024 * 1024, MAX_CHAT_BYTES = 4 * 1024 * 1024;
+
+/** Antworttext höchstens maxBytes lesen, danach Abbruch */
+async function readText(r: Response, maxBytes: number, label: string): Promise<string> {
+  const tooBig = () => new AiError(502, `${label} hat eine zu große Antwort geliefert.`);
+  if (Number(r.headers.get('content-length')) > maxBytes) { await r.body?.cancel().catch(() => {}); throw tooBig(); }
+  if (!r.body) return '';
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let size = 0, text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) { await reader.cancel().catch(() => {}); throw tooBig(); }
+      text += dec.decode(value, { stream: true });
+    }
+  } catch (e) {
+    if (e instanceof AiError) throw e;
+    throw new AiError(502, `${label} ist gerade nicht erreichbar.`);
+  }
+  return text + dec.decode();
+}
+
+/** Druckbares ASCII ohne Leerzeichen: gültig im authorization-Header, sonst scheitert fetch */
+const HEADER_SAFE = /^[\x21-\x7E]+$/;
+
+// ---------- update(): kleine Prüf- und Normalisierungsschritte ----------
+const has = (o: Record<string, unknown>, k: string) => Object.hasOwn(o, k);
+const isSecret = (k: string) => (SECRET_KEYS as readonly string[]).includes(k);
+
+/** Strings aus dem Patch übernehmen (getrimmt); leerer Schlüssel = unverändert, null = Default */
+function applyPatch(next: AiSettings, input: Record<string, unknown>): AiSettings {
+  const out = next as unknown as Record<string, string>;
+  const defs = DEFAULTS as unknown as Record<string, string>;
+  for (const k of Object.keys(DEFAULTS)) {
+    if (!has(input, k)) continue;
+    const v = input[k];
+    if (v != null && typeof v !== 'string') throw new AiError(400, 'Ungültige Eingabe.');
+    const val = v?.trim();
+    if (isSecret(k) && val === '') continue;
+    out[k] = val ?? defs[k];
+  }
+  return next;
+}
+
+function checkProvider(next: AiSettings, input: Record<string, unknown>) {
+  const known = (AI_PROVIDERS as readonly string[]).includes(next.provider);
+  if (!known && has(input, 'provider') && input.provider != null) throw new AiError(400, 'Unbekannter KI-Dienst.');
+  if (!known) next.provider = DEFAULTS.provider;
+}
+
+/** Nur neu gesetzte Schlüssel streng prüfen; ungültige Altwerte blockieren keine anderen Änderungen */
+function checkSecrets(next: AiSettings, input: Record<string, unknown>) {
+  for (const k of SECRET_KEYS) {
+    const v = input[k];
+    if (!has(input, k) || typeof v !== 'string' || v.trim() === '') continue;
+    if (next[k].length > 512) throw new AiError(400, 'Der Schlüssel ist zu lang.');
+    if (!HEADER_SAFE.test(next[k])) throw new AiError(400, 'Der Schlüssel enthält ungültige Zeichen.');
+  }
+}
+
+function normalizeModels(next: AiSettings, input: Record<string, unknown>) {
+  for (const k of MODEL_KEYS) {
+    if (has(input, k) && next[k] && !validModelName(next[k])) throw new AiError(400, 'Ungültiger Modellname.');
+    if (!validModelName(next[k])) next[k] = DEFAULTS[k];
+  }
+}
+
+function normalizeSwitches(next: AiSettings) {
+  if (next.lang !== 'de') next.lang = 'en';
+  if (next.quickReplies !== 'off') next.quickReplies = 'on';
+  if (next.catchUp !== 'off') next.catchUp = 'on';
+  if (next.detectHints !== 'off') next.detectHints = 'on';
+}
+
+function normalizeBase(next: AiSettings, input: Record<string, unknown>) {
+  if (has(input, 'openaiBase') && next.openaiBase.length > 2048) throw new AiError(400, 'Die Adresse ist zu lang.');
+  let end = next.openaiBase.length;
+  while (end > 0 && next.openaiBase[end - 1] === '/') end--;
+  next.openaiBase = next.openaiBase.slice(0, end);
+  if (has(input, 'openaiBase') && next.openaiBase && !/^https?:\/\//i.test(next.openaiBase)) throw new AiError(400, 'Die Adresse muss mit http:// oder https:// beginnen.');
+}
+
 const DEFAULTS: AiSettings = {
-  provider: 'anthropic', anthropicKey: '', model: 'claude-opus-5-5', openaiKey: '', openaiModel: 'gpt-5-mini', openaiBase: '', elevenKey: '', voiceId: '', voiceName: '',
+  provider: 'anthropic', anthropicKey: '', model: 'claude-opus-5-5', openaiKey: '', openaiModel: 'gpt-5-mini', openaiBase: '', openrouterKey: '', openrouterModel: 'openrouter/auto', mistralKey: '', mistralModel: 'mistral-medium-latest', elevenKey: '', voiceId: '', voiceName: '',
   sttModel: 'scribe_v1', ttsModel: 'eleven_multilingual_v2', lang: 'en', quickReplies: 'on', catchUp: 'on', detectHints: 'on',
 };
 /** Sprachname für die (deutschen) Anweisungen an die KI */
@@ -45,10 +144,56 @@ export const AI_MODELS = [
 export interface AiPublicSettings {
   provider: AiSettings['provider']; model: string; models: typeof AI_MODELS; hasAnthropicKey: boolean; hasElevenKey: boolean;
   hasOpenaiKey: boolean; openaiModel: string; openaiBase: string;
+  hasOpenrouterKey: boolean; openrouterModel: string; hasMistralKey: boolean; mistralModel: string;
   voiceId: string; voiceName: string; quickReplies: boolean; catchUp: boolean; detectHints: boolean; features: { text: boolean; transcribe: boolean; voice: boolean };
 }
 
-export class AiError extends Error { constructor(public statusCode: number, msg: string) { super(msg); } }
+/** Zugangsdaten und Eigenheiten eines OpenAI-kompatiblen Dienstes */
+interface Compat {
+  base: string; key: string; label: string; model: string;
+  headers: Record<string, string>; reasoning: boolean;
+  /** Schlüssel darf fehlen (eigene OpenAI-kompatible Adresse) */
+  optionalKey: boolean; custom: boolean;
+}
+
+/** Fehler der Claude-API in AiError übersetzen */
+function mapAnthropicError(e: unknown): unknown {
+  if (e instanceof AiError) return e;
+  if (e instanceof Anthropic.AuthenticationError) return new AiError(400, 'Der Claude-API-Schlüssel ist ungültig.');
+  if (e instanceof Anthropic.PermissionDeniedError) return new AiError(400, 'Der Claude-API-Schlüssel darf dieses Modell nicht nutzen.');
+  if (e instanceof Anthropic.RateLimitError) return new AiError(429, 'Zu viele KI-Anfragen. Bitte kurz warten.');
+  if (e instanceof Anthropic.BadRequestError) return new AiError(400, `Claude meldet einen Fehler: ${e.message}`);
+  if (e instanceof Anthropic.APIError) return new AiError(502, `Claude ist gerade nicht erreichbar (${e.status ?? 'Netzwerk'}).`);
+  return e;
+}
+
+/** Feste Meldung zu einem HTTP-Fehlerstatus; raw = Status (für den Wiederholversuch ohne response_format bei 400) */
+function httpError(status: number, label: string, path: string): AiError {
+  let err: AiError;
+  if (status === 401 || status === 403) err = new AiError(400, `Der ${label}-API-Schlüssel ist ungültig oder hat keine Berechtigung.`);
+  else if (status === 402) err = new AiError(400, `Kein Guthaben bei ${label}. Bitte das Konto aufladen.`);
+  else if (status === 404 && path === '/models') err = new AiError(400, `Die Modellliste von ${label} wurde nicht gefunden. Bitte die Adresse prüfen.`);
+  else if (status === 404) err = new AiError(400, 'Modell nicht gefunden. Bitte in den Einstellungen ein anderes Modell wählen.');
+  else if (status === 429) err = new AiError(429, `Zu viele KI-Anfragen oder kein Guthaben bei ${label}.`);
+  else if (status >= 400 && status < 500) err = new AiError(400, `${label} hat die Anfrage abgelehnt (${status}).`);
+  else err = new AiError(502, `${label} meldet einen Fehler (${status}).`);
+  err.raw = status;
+  return err;
+}
+
+/** Anzeige einer eigenen Adresse ohne Zugangsdaten und Query */
+function shownBase(base: string): string {
+  try { const o = new URL(base).origin; return o === 'null' ? 'Der Dienst' : o; } catch { return 'Der Dienst'; }
+}
+
+/** message.content ist ein String oder (z. B. Mistral Magistral) eine Liste von Teilen */
+function contentText(c: unknown): string {
+  if (typeof c === 'string') return c;
+  if (!Array.isArray(c)) return '';
+  return c.flatMap((p) => (p && typeof p === 'object' && (p as { type?: unknown }).type === 'text' && typeof (p as { text?: unknown }).text === 'string' ? [(p as { text: string }).text] : [])).join('');
+}
+
+export class AiError extends Error { raw?: number; constructor(public statusCode: number, msg: string) { super(msg); } }
 
 const SYSTEM = `Du bist der Assistent in "Chorus", einer privaten App, die Signal, WhatsApp und Telegram vereint.
 Du bekommst den Verlauf eines Chats als Daten. Nachrichten mit "Ich:" stammen vom Nutzer der App, alle anderen von Chatpartnern.
@@ -66,6 +211,7 @@ export class Ai {
     return {
       provider: s.provider, model: s.model, models: AI_MODELS, hasAnthropicKey: !!s.anthropicKey, hasElevenKey: !!s.elevenKey,
       hasOpenaiKey: !!s.openaiKey, openaiModel: s.openaiModel, openaiBase: s.openaiBase,
+      hasOpenrouterKey: !!s.openrouterKey, openrouterModel: s.openrouterModel, hasMistralKey: !!s.mistralKey, mistralModel: s.mistralModel,
       voiceId: s.voiceId, voiceName: s.voiceName, quickReplies: s.quickReplies !== 'off', catchUp: s.catchUp !== 'off', detectHints: s.detectHints !== 'off',
       features: { text: this.textReady(s), transcribe: !!s.elevenKey, voice: !!s.elevenKey && !!s.voiceId },
     };
@@ -78,27 +224,26 @@ export class Ai {
   }
 
   /** Textaufgaben möglich? OpenAI-kompatible lokale Dienste (eigene Adresse) brauchen keinen Schlüssel */
-  private textReady(s: AiSettings) { return s.provider === 'openai' ? !!(s.openaiKey || s.openaiBase) : !!s.anthropicKey; }
+  private textReady(s: AiSettings) {
+    switch (s.provider) {
+      case 'openai': return !!(s.openaiKey || s.openaiBase);
+      case 'openrouter': return !!s.openrouterKey;
+      case 'mistral': return !!s.mistralKey;
+      default: return !!s.anthropicKey;
+    }
+  }
 
   /** Leere Zeichenkette bei Schlüsseln = unverändert lassen, null = löschen */
-  update(patch: Partial<Record<keyof AiSettings, string | null>>) {
-    const cur = this.settings;
-    const next: AiSettings = { ...cur };
-    for (const k of Object.keys(DEFAULTS) as (keyof AiSettings)[]) {
-      if (!(k in patch)) continue;
-      const v = patch[k];
-      if ((k === 'anthropicKey' || k === 'elevenKey' || k === 'openaiKey') && v === '') continue;
-      (next as any)[k] = v == null ? DEFAULTS[k] : String(v).trim();
-    }
-    if (next.provider !== 'openai') next.provider = 'anthropic';
-    if (next.lang !== 'de') next.lang = 'en';
-    if (next.quickReplies !== 'off') next.quickReplies = 'on';
+  update(patch: unknown) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new AiError(400, 'Ungültige Eingabe.');
+    const input = patch as Record<string, unknown>;
+    const next = applyPatch({ ...this.settings }, input);
+    checkProvider(next, input);
+    checkSecrets(next, input);
+    normalizeModels(next, input);
+    normalizeSwitches(next);
     if (next.quickReplies === 'off') this.quickCache.clear();
-    if (next.catchUp !== 'off') next.catchUp = 'on';
-    if (next.detectHints !== 'off') next.detectHints = 'on';
-    next.openaiBase = next.openaiBase.replace(/\/+$/, '');
-    if (next.openaiBase && !/^https?:\/\//i.test(next.openaiBase)) throw new AiError(400, 'Die Adresse muss mit http:// oder https:// beginnen.');
-    if (!next.openaiModel) next.openaiModel = DEFAULTS.openaiModel;
+    normalizeBase(next, input);
     if (!AI_MODELS.some((m) => m.id === next.model)) next.model = DEFAULTS.model;
     this.store.setSetting('ai', next);
     return this.publicSettings();
@@ -111,9 +256,7 @@ export class Ai {
     return new Anthropic({ apiKey: key, maxRetries: 2, timeout: 120_000 });
   }
 
-  private async ask(system: string, user: string, opts: { maxTokens: number; schema?: Record<string, unknown>; model?: string; fast?: boolean }): Promise<string> {
-    const s = this.settings;
-    if (s.provider === 'openai') return this.askOpenai(s, `${SYSTEM}\n\n${system}`, user, opts);
+  private async askAnthropic(s: AiSettings, system: string, user: string, opts: { maxTokens: number; schema?: Record<string, unknown>; model?: string }): Promise<string> {
     try {
       const r = await this.client().beta.messages.create({
         model: opts.model ?? s.model,
@@ -121,7 +264,7 @@ export class Ai {
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
         output_config: { effort: 'low', ...(opts.schema ? { format: { type: 'json_schema', schema: opts.schema } } : {}) },
-        system: `${SYSTEM}\n\n${system}`,
+        system,
         messages: [{ role: 'user', content: user }],
       });
       if (r.stop_reason === 'refusal') throw new AiError(422, 'Die KI hat diese Anfrage abgelehnt.');
@@ -129,71 +272,82 @@ export class Ai {
       if (!text) throw new AiError(502, r.stop_reason === 'max_tokens' ? 'Antwort war zu lang, bitte erneut versuchen.' : 'Die KI hat keine Antwort geliefert.');
       return text;
     } catch (e) {
-      if (e instanceof AiError) throw e;
-      if (e instanceof Anthropic.AuthenticationError) throw new AiError(400, 'Der Claude-API-Schlüssel ist ungültig.');
-      if (e instanceof Anthropic.PermissionDeniedError) throw new AiError(400, 'Der Claude-API-Schlüssel darf dieses Modell nicht nutzen.');
-      if (e instanceof Anthropic.RateLimitError) throw new AiError(429, 'Zu viele KI-Anfragen. Bitte kurz warten.');
-      if (e instanceof Anthropic.BadRequestError) throw new AiError(400, `Claude meldet einen Fehler: ${e.message}`);
-      if (e instanceof Anthropic.APIError) throw new AiError(502, `Claude ist gerade nicht erreichbar (${e.status ?? 'Netzwerk'}).`);
-      throw e;
+      throw mapAnthropicError(e);
     }
   }
 
-  // ---------- OpenAI (ChatGPT) oder OpenAI-kompatibel ----------
-  private openaiUrl(s: AiSettings, path: string) { return `${s.openaiBase || 'https://api.openai.com/v1'}${path}`; }
-
-  private async openaiFetch(s: AiSettings, path: string, init: RequestInit): Promise<Response> {
-    if (!s.openaiKey && !s.openaiBase) throw new AiError(400, 'Bitte zuerst in den Einstellungen einen OpenAI-API-Schlüssel eintragen.');
-    let r: Response;
-    try {
-      r = await fetch(this.openaiUrl(s, path), { ...init, headers: { 'content-type': 'application/json', ...(s.openaiKey ? { authorization: `Bearer ${s.openaiKey}` } : {}), ...(init.headers ?? {}) }, signal: AbortSignal.timeout(120_000) });
-    } catch { throw new AiError(502, s.openaiBase ? `${s.openaiBase} ist nicht erreichbar.` : 'OpenAI ist gerade nicht erreichbar.'); }
-    if (r.ok) return r;
-    const body = await r.text().catch(() => '');
-    let detail = body.slice(0, 200);
-    try { detail = JSON.parse(body)?.error?.message ?? detail; } catch { /* Rohtext */ }
-    if (r.status === 401) throw new AiError(400, 'Der OpenAI-API-Schlüssel ist ungültig.');
-    if (r.status === 429) throw new AiError(429, `Zu viele KI-Anfragen oder kein Guthaben: ${detail}`);
-    if (r.status === 404) throw new AiError(400, `Modell nicht gefunden: ${detail}`);
-    const err = new AiError(r.status === 400 ? 400 : 502, `OpenAI meldet einen Fehler (${r.status}): ${detail}`);
-    (err as any).raw = r.status;
-    throw err;
+  private async ask(system: string, user: string, opts: { maxTokens: number; schema?: Record<string, unknown>; model?: string; fast?: boolean }): Promise<string> {
+    const s = this.settings;
+    if (s.provider !== 'anthropic') {
+      const cfg = this.compatConfig(s, s.provider);
+      return this.askCompat(cfg, `${SYSTEM}\n\n${system}`, user, opts);
+    }
+    return this.askAnthropic(s, `${SYSTEM}\n\n${system}`, user, opts);
   }
 
-  private async askOpenai(s: AiSettings, system: string, user: string, opts: { maxTokens: number; schema?: Record<string, unknown> }): Promise<string> {
-    const model = s.openaiModel;
-    // GPT-5/o-Modelle denken vor der Antwort: wenig Denken reicht für Chataufgaben, Budget großzügiger
-    const reasoning = !s.openaiBase && /^(gpt-5|o\d)/.test(model);
+  // ---------- OpenAI-kompatible Dienste: OpenAI (ChatGPT), OpenRouter, Mistral ----------
+  private compatConfig(s: AiSettings, provider: 'openai' | 'openrouter' | 'mistral'): Compat {
+    if (provider === 'openrouter') return { base: 'https://openrouter.ai/api/v1', key: s.openrouterKey, label: 'OpenRouter', model: s.openrouterModel, headers: { 'X-Title': 'Chorus' }, reasoning: false, optionalKey: false, custom: false };
+    if (provider === 'mistral') return { base: 'https://api.mistral.ai/v1', key: s.mistralKey, label: 'Mistral', model: s.mistralModel, headers: {}, reasoning: false, optionalKey: false, custom: false };
+    return {
+      base: s.openaiBase || 'https://api.openai.com/v1', key: s.openaiKey, label: 'OpenAI', model: s.openaiModel, headers: {},
+      // GPT-5/o-Modelle denken vor der Antwort: wenig Denken reicht für Chataufgaben, Budget großzügiger
+      reasoning: !s.openaiBase && /^(gpt-5|o\d)/.test(s.openaiModel), optionalKey: !!s.openaiBase, custom: !!s.openaiBase,
+    };
+  }
+
+  /** Fremdtexte aus Fehlerantworten werden absichtlich nicht übernommen, damit kein Schlüssel abfließt */
+  private async compatFetch(cfg: Compat, path: string, init: RequestInit): Promise<Response> {
+    if (!cfg.key && !cfg.optionalKey) throw new AiError(400, `Bitte zuerst in den Einstellungen einen ${cfg.label}-API-Schlüssel eintragen.`);
+    let r: Response;
+    try {
+      r = await fetch(`${cfg.base}${path}`, { ...init, headers: { 'content-type': 'application/json', ...cfg.headers, ...(cfg.key ? { authorization: `Bearer ${cfg.key}` } : {}), ...init.headers }, signal: AbortSignal.timeout(120_000) });
+    } catch { throw new AiError(502, cfg.custom ? `${shownBase(cfg.base)} ist nicht erreichbar.` : `${cfg.label} ist gerade nicht erreichbar.`); }
+    if (r.ok) return r;
+    await r.body?.cancel().catch(() => {});
+    throw httpError(r.status, cfg.label, path);
+  }
+
+  /** opts.model (Claude-Kurzname) gilt nur für Anthropic und wird hier nie weitergegeben */
+  private async askCompat(cfg: Compat, system: string, user: string, opts: { maxTokens: number; schema?: Record<string, unknown> }): Promise<string> {
     const body: Record<string, unknown> = {
-      model,
+      model: cfg.model,
       messages: [{ role: 'system', content: system + (opts.schema ? '\n\nAntworte ausschließlich mit JSON nach diesem Schema: ' + JSON.stringify(opts.schema) : '') }, { role: 'user', content: user }],
-      ...(reasoning ? { reasoning_effort: 'low', max_completion_tokens: opts.maxTokens * 4 } : { max_tokens: opts.maxTokens }),
+      ...(cfg.reasoning ? { reasoning_effort: 'low', max_completion_tokens: opts.maxTokens * 4 } : { max_tokens: opts.maxTokens }),
     };
     const withSchema = opts.schema ? { ...body, response_format: { type: 'json_schema', json_schema: { name: 'antwort', schema: opts.schema, strict: false } } } : body;
     let r: Response;
-    try { r = await this.openaiFetch(s, '/chat/completions', { method: 'POST', body: JSON.stringify(withSchema) }); }
+    try { r = await this.compatFetch(cfg, '/chat/completions', { method: 'POST', body: JSON.stringify(withSchema) }); }
     catch (e) {
       // Manche kompatiblen Dienste kennen response_format nicht: ohne erneut versuchen
-      if (!opts.schema || (e as any).raw !== 400) throw e;
-      r = await this.openaiFetch(s, '/chat/completions', { method: 'POST', body: JSON.stringify(body) });
+      if (!opts.schema || ![400, 422].includes((e as AiError).raw ?? 0)) throw e;
+      r = await this.compatFetch(cfg, '/chat/completions', { method: 'POST', body: JSON.stringify(body) });
     }
-    const j = (await r.json()) as { choices?: { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string }[] };
-    const c = j.choices?.[0];
+    let j: { choices?: { message?: { content?: unknown; refusal?: unknown }; finish_reason?: string }[] };
+    try { j = JSON.parse(await readText(r, MAX_CHAT_BYTES, cfg.label)); } catch (e) { throw e instanceof AiError ? e : new AiError(502, `${cfg.label} hat eine unlesbare Antwort geliefert.`); }
+    const c = Array.isArray(j?.choices) ? j.choices[0] : undefined;
     if (c?.message?.refusal) throw new AiError(422, 'Die KI hat diese Anfrage abgelehnt.');
-    let text = (c?.message?.content ?? '').trim();
+    let text = contentText(c?.message?.content).trim();
     if (opts.schema) text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
     if (!text) throw new AiError(502, c?.finish_reason === 'length' ? 'Antwort war zu lang, bitte erneut versuchen.' : 'Die KI hat keine Antwort geliefert.');
     return text;
   }
 
-  /** Verfügbare Chat-Modelle des OpenAI-Kontos bzw. des kompatiblen Dienstes */
-  async openaiModels(): Promise<string[]> {
-    const s = this.settings;
-    const r = await this.openaiFetch(s, '/models', { method: 'GET' });
-    const j = (await r.json()) as { data?: { id: string }[] };
-    const ids = (j.data ?? []).map((m) => m.id);
-    const chat = s.openaiBase ? ids : ids.filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|tts|transcribe|image|search|embedding|instruct|codex)/.test(id));
-    return chat.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+  /** Verfügbare Chat-Modelle des Dienstes (OpenAI bzw. kompatibler Dienst, OpenRouter, Mistral) */
+  async models(provider: string): Promise<string[]> {
+    if (provider !== 'openai' && provider !== 'openrouter' && provider !== 'mistral') throw new AiError(400, 'Unbekannter KI-Dienst.');
+    const cfg = this.compatConfig(this.settings, provider);
+    const r = await this.compatFetch(cfg, '/models', { method: 'GET' });
+    let j: { data?: unknown } | null;
+    try { j = JSON.parse(await readText(r, MAX_MODELS_BYTES, cfg.label)); } catch (e) { throw e instanceof AiError ? e : new AiError(502, `${cfg.label} hat eine unlesbare Antwort geliefert.`); }
+    if (!j || !Array.isArray(j.data)) throw new AiError(502, `${cfg.label} hat eine unlesbare Antwort geliefert.`);
+    const data: unknown[] = j.data.slice(0, 5000);
+    const items = data.filter((m): m is { id: string; capabilities?: { completion_chat?: unknown } } => !!m && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string' && validModelName((m as { id: string }).id));
+    let ids = items.map((m) => m.id);
+    if (provider === 'mistral') ids = items.filter((m) => m.capabilities?.completion_chat === true).map((m) => m.id);
+    else if (provider === 'openai' && !cfg.custom) ids = ids.filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|tts|transcribe|image|search|embedding|instruct|codex)/.test(id));
+    // Absteigend, damit die neuesten Modelle oben stehen
+    return [...new Set(ids)].sort((a, b) => b.localeCompare(a, 'en', { numeric: true })).slice(0, 1000);
   }
 
   private transcript(chatId: string, limit: number): { text: string; count: number } {
@@ -261,7 +415,7 @@ Jede Antwort höchstens etwa 12 Wörter. Die drei sollen sich in der Richtung un
 Erfinde keine Fakten, Termine oder Zusagen, die nicht aus dem Chat hervorgehen.
 Braucht die neueste Nachricht keine Antwort (z. B. nur ein Emoji, "ok", ein Danke, eine Werbe- oder Systemnachricht), gib eine leere Liste zurück.`,
       t.text,
-      { maxTokens: 600, model: 'claude-haiku-5-5', fast: true, schema: { type: 'object', properties: { suggestions: { type: 'array', items: { type: 'string' } } }, required: ['suggestions'], additionalProperties: false } });
+      { maxTokens: 600, model: this.settings.provider === 'anthropic' ? 'claude-haiku-5-5' : undefined, fast: true, schema: { type: 'object', properties: { suggestions: { type: 'array', items: { type: 'string' } } }, required: ['suggestions'], additionalProperties: false } });
     try {
       return (JSON.parse(raw).suggestions as unknown[]).map(String).map((s) => s.trim()).filter(Boolean).slice(0, 3);
     } catch { throw new AiError(502, 'Die Vorschläge konnten nicht gelesen werden.'); }

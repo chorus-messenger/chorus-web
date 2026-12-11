@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EmailConfig } from '../api';
 import { clearSnapshot } from '../snapshot';
-import { api, serverText, type Account, type ServerState } from '../api';
+import { api, serverText, type Account, type AiProvider, type ServerState } from '../api';
 import { deriveKey, keyStore, newSalt } from '../keys';
 import { NETWORKS, askMailDelete, setAskMailDelete } from '../util';
 import { Icon } from './Icon';
 import { LinkStatus } from './AccountWizard';
-import { AiSettingsSection } from './AiSettings';
+import { AiSettingsSection, AiProviderPage } from './AiSettings';
+import { Row, Tile } from './SettingsParts';
+import { providerMeta } from '../aiProviders';
 import { TwoFactor } from './TwoFactor';
 import { ProfilesSection } from './Profiles';
 import { MyProfile } from './MyProfile';
@@ -27,32 +29,12 @@ const STATE_TEXT: Record<Account['status']['state'], string> = {
   connected: T('Verbunden'), connecting: T('Verbinde …'), disconnected: T('Getrennt'), need_input: T('Anmeldung offen'), qr: T('QR-Code scannen'), error: T('Fehler'),
 };
 
-type Page = 'me' | 'stats' | 'accounts' | 'lang' | 'ai' | 'push' | 'watch' | 'look' | 'backup' | 'storage' | 'security' | 'profiles' | 'server' | 'about' | `acc:${string}` | `conn:${ConnKind}`;
+type Page = 'me' | 'stats' | 'accounts' | 'lang' | 'ai' | 'push' | 'watch' | 'look' | 'backup' | 'storage' | 'security' | 'profiles' | 'server' | 'about' | `acc:${string}` | `ai:${AiProvider}` | `conn:${ConnKind}`;
 
 const TITLES: Record<string, string> = {
   me: T('Mein Profil'), stats: T('Statistik'), accounts: T('Messenger'), lang: T('Sprache'), ai: T('KI-Assistent'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Darstellung'), backup: T('Sicherung'), storage: T('Verbindungen'),
   security: T('Sicherheit'), profiles: T('Profile'), server: T('Server'), about: T('Über Chorus'),
 };
-
-/** Farbiges, abgerundetes Quadrat wie in den iOS-Einstellungen */
-function Tile({ color, icon, letter }: { color: string; icon?: string; letter?: string }) {
-  return <span className="ios-icon" style={{ background: color }}>{icon ? <Icon name={icon} size={17} /> : <b>{letter}</b>}</span>;
-}
-
-function Row({ tile, title, sub, value, onClick, chevron = true, danger }: {
-  tile?: ReactNode; title: ReactNode; sub?: ReactNode; value?: ReactNode; onClick?: () => void; chevron?: boolean; danger?: boolean;
-}) {
-  return (
-    <button className={`ios-row${danger ? ' danger' : ''}`} onClick={onClick}>
-      {tile}
-      <span className="ios-row-main">
-        <span className="ios-row-text"><span className="ios-title">{title}</span>{sub && <small>{sub}</small>}</span>
-        {value != null && <span className="ios-value">{value}</span>}
-        {chevron && <Icon name="chevron" size={18} />}
-      </span>
-    </button>
-  );
-}
 
 export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfileChanged, onReload, onOpenChat }: {
   server: ServerState; accounts: Account[]; onOpenChat: (id: string) => void; onClose: () => void; onAdd: () => void; onLocked: () => void; onProfileChanged: () => void; onReload: () => Promise<void>;
@@ -73,8 +55,22 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
   const [last, setLast] = useState<Page | null>(null);
   const anim = useExit(!!page, 320);
   const shown = page ?? last;
-  const go = (p: Page) => { setLast(p); setPage(p); };
-  const back = () => { if (shown?.startsWith('acc:')) go('accounts'); else if (shown?.startsWith('conn:')) go('storage'); else setPage(null); };
+  const opener = useRef<HTMLElement | null>(null);   // Auslöser der ersten Unterseite, beim Schließen wieder fokussiert
+  const rowFocus = useRef<string | null>(null);      // Zeile, die nach „Zurück“ den Fokus bekommt
+  const headRef = useRef<HTMLHeadingElement>(null);
+  const go = (p: Page, from?: string) => {
+    if (!page && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+    rowFocus.current = from ?? null; setLast(p); setPage(p);
+  };
+  const back = () => { if (shown?.startsWith('acc:')) go('accounts'); else if (shown?.startsWith('ai:')) go('ai', `ai-row-${shown.slice(3)}`); else if (shown?.startsWith('conn:')) go('storage'); else setPage(null); };
+
+  // Fokus: beim Öffnen/Wechsel auf die Überschrift (oder die Zeile, von der man kam), beim Schließen zurück zum Auslöser
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (page) { const row = rowFocus.current && document.getElementById(rowFocus.current); (row || headRef.current)?.focus({ preventScroll: true }); }
+    else if (wasOpen.current) opener.current?.focus({ preventScroll: true });
+    rowFocus.current = null; wasOpen.current = !!page;
+  }, [page]);
 
   // Vom linken Rand nach rechts wischen = zurück (wie unter iOS)
   const pageRef = useRef<HTMLDivElement>(null);
@@ -121,12 +117,14 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
   const pushOn = localStorage.getItem('inbox:push') === '1';
   const bubbleMode = loadAccent().name;
   const acc = shown?.startsWith('acc:') ? accounts.find((a) => a.id === shown.slice(4)) : undefined;
+  const aiProv = shown?.startsWith('ai:') ? shown.slice(3) as AiProvider : undefined;
   const conn = shown?.startsWith('conn:') ? shown.slice(5) as ConnKind : undefined;
-  const title = acc ? acc.label : conn ? T(CONN_TITLES[conn]) : shown ? TITLES[shown as keyof typeof TITLES] : '';
+  const title = acc ? acc.label : aiProv ? providerMeta(aiProv).name : conn ? T(CONN_TITLES[conn]) : shown ? TITLES[shown as keyof typeof TITLES] : '';
 
   const renderPage = () => {
     if (!shown) return null;
     if (acc) return <AccountPage acc={acc} onBack={back} />;
+    if (aiProv) return <AiProviderPage key={aiProv} provider={aiProv} />;
     if (conn) return <ConnectionPage kind={conn} />;
     switch (shown) {
       case 'lang': return (
@@ -142,7 +140,7 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
       );
       case 'accounts': return <AccountsPage accounts={accounts} sync={sync} lastSync={lastSync} onSync={() => void runSync()} onOpen={(id) => go(`acc:${id}`)} onAdd={onAdd} />;
       case 'me': return <div className="ios-card pad"><MyProfile server={server} onChanged={onProfileChanged} /></div>;
-      case 'ai': return <AiSettingsSection />;
+      case 'ai': return <AiSettingsSection onOpen={(p) => go(`ai:${p}`)} />;
       case 'stats': return <StatsPage name={me.name} onOpenChat={onOpenChat} />;
       case 'push': return <div className="ios-card pad"><PushSection /></div>;
       case 'watch': return <WatchSection />;
@@ -190,7 +188,7 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal wide ios-settings" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Einstellungen')}>
-        <div className={`ios-layer ios-main${anim.mounted && !anim.closing ? ' behind' : ''}`} aria-hidden={!!page}>
+        <div className={`ios-layer ios-main${anim.mounted && !anim.closing ? ' behind' : ''}`} aria-hidden={!!page} inert={!!page}>
           <header className="ios-head">
             <span />
             <h2>{T('Einstellungen')}</h2>
@@ -253,11 +251,11 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
         </div>
 
         {anim.mounted && (
-          <div ref={pageRef} className={`ios-layer ios-page${anim.closing ? ' out' : ''}`}
+          <div ref={pageRef} className={`ios-layer ios-page${anim.closing ? ' out' : ''}`} inert={!page}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
             <header className="ios-head">
-              <button className="ios-back" onClick={back}><Icon name="back" size={22} /><span>{shown?.startsWith('acc:') ? T('Messenger') : T('Zurück')}</span></button>
-              <h2>{title}</h2>
+              <button className="ios-back" onClick={back}><Icon name="back" size={22} /><span>{shown?.startsWith('acc:') ? T('Messenger') : shown?.startsWith('ai:') ? T('KI-Assistent') : T('Zurück')}</span></button>
+              <h2 ref={headRef} tabIndex={-1}>{title}</h2>
               <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
             </header>
             <div className="ios-scroll">{renderPage()}</div>

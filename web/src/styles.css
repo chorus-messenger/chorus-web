@@ -14,7 +14,7 @@
   --line: #e4e6eb;
   --ink: #111827;
   --ink-2: #4b5563;
-  --ink-3: #8a919c;
+  --ink-3: #656c78;
   --bubble-in: #f0f1f4;
   --bubble-out: var(--brand);
   --bubble-out-ink: #ffffff;
@@ -22,6 +22,8 @@
   --warn-bg: #fff7e6;
   --warn-ink: #92400e;
   --ok: #16a34a;
+  --danger-text: #b91c1c; /* 5,8:1 auf #f2f2f7, 6,5:1 auf Weiß (#dc2626 kam nur auf 4,3:1) */
+  --ok-text: #15803d; /* Text auf hellem Grund: 5,0:1 (--ok kam nur auf 3,3:1) */
   --net-telegram: #2a9fd8;
   --net-signal: #3a6ff0;
   --net-whatsapp: #22a35a;
@@ -36,6 +38,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    --ok-text: var(--ok);
+    --danger-text: var(--danger);
     --accent: var(--brand-dark); --accent-soft: var(--brand-dark-soft); --accent-ink: #0b0d17;
     --bg: #0f1115; --bg-2: #161920; --bg-3: #1f232c; --line: #262a33;
     --ink: #eef0f4; --ink-2: #b2b8c3; --ink-3: #7c8491;
@@ -496,7 +500,7 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 .recipient-form .field > label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .recipient-form .field small { font-size: 13px; }
 .recipient-form .field-bad { color: var(--danger); }
-/* Hilfetexte in den Formularen: --ink-3 reicht im Hellmodus nur für 3,2:1, --ink-2 für 7,5:1 */
+/* Hilfetexte in den Formularen bewusst in --ink-2 (höherer Kontrast, 7,5:1 im Hellmodus) */
 .recipient-form .muted, .recipient-via .muted, .sender-sheet .muted { color: var(--ink-2); }
 .recipient-via { display: grid; gap: 0; margin: 0; padding: 0; border: 0; min-width: 0; }
 .recipient-via legend { padding: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
@@ -1157,7 +1161,7 @@ a.ios-row { text-decoration: none; }
 .ai-msg { margin: -12px 16px 18px; font-size: 13px; color: var(--accent); }
 .ios-icon.sm { width: 22px; height: 22px; border-radius: 6px; } .ios-icon.sm b { font-size: 12px; }
 .key-saved { display: flex; align-items: center; gap: 10px; }
-.key-ok { flex: 1; display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 600; }
+.key-ok { flex: 1; display: inline-flex; align-items: center; gap: 6px; color: var(--ok-text); font-weight: 600; }
 
 /* Chat-Hintergrund */
 html.has-chat-bg .chat-view { background: var(--chat-bg); }
@@ -1464,3 +1468,18 @@ html.shape-compact .fab { width: 50px; height: 50px; border-radius: 15px; }
 .sig-challenge p, .sig-challenge ol { margin: 0; font-size: 14px; }
 .sig-challenge ol { padding-left: 20px; display: grid; gap: 4px; }
 .sig-challenge input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 13px; }
+
+/* KI-Dienste: Zustands- und Hilfetexte dunkler als --ink-3 (WCAG AA), Meldungen in Karten, Fehlerfarbe */
+.ai-state, .ai-hint { color: var(--ink-2); }
+.ai-hint { font-size: 13px; }
+.ai-msg:empty { margin: 0; min-height: 0; padding: 0; }
+.ai-msg.err { color: var(--danger-text); }
+.ai-msg.in { margin: 0; }
+.ios-head h2:focus { outline: none; }
+/* KI-Einstellungen: Zeilen mit Eingabe und Knöpfen brechen bei schmaler Breite um (Reflow bei 320 px) */
+.row.reflow { flex-wrap: wrap; gap: 8px; }
+.row.reflow > .input { flex: 1 1 12ch; min-width: 0; }
+[hidden] { display: none !important; }
+output.ai-msg { display: block; }
+h3.ios-caption { font-weight: 400; }
+.field > label.fl { font-size: 14px; font-weight: 600; }

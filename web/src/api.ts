@@ -1,4 +1,5 @@
 import { trustStore } from './keys';
+import { AI_SERVICE_LABELS } from './aiProviders';
 import { T, lang } from './i18n';
 export type Network = 'telegram' | 'signal' | 'whatsapp' | 'email' | 'demo' | 'notes';
 
@@ -118,17 +119,44 @@ export interface Planned {
 }
 export type MediaKind = 'media' | 'files' | 'voice' | 'links' | 'starred';
 
+export type AiProvider = 'anthropic' | 'openai' | 'openrouter' | 'mistral';
 export interface AiSettings {
-  provider: 'anthropic' | 'openai'; hasOpenaiKey: boolean; openaiModel: string; openaiBase: string;
+  provider: AiProvider; hasOpenaiKey: boolean; openaiModel: string; openaiBase: string;
+  hasOpenrouterKey: boolean; openrouterModel: string; hasMistralKey: boolean; mistralModel: string;
   model: string; models: { id: string; label: string }[]; hasAnthropicKey: boolean; hasElevenKey: boolean;
   voiceId: string; voiceName: string; quickReplies: boolean; catchUp?: boolean; detectHints?: boolean; features: { text: boolean; transcribe: boolean; voice: boolean };
 }
 export interface Voice { id: string; name: string; category: string; previewUrl: string | null }
 
+/** Servermeldungen mit Dienstname {0} und Statuscode {1}: eine Übersetzung für alle Dienste */
+const AI_TEMPLATES = [
+  'Bitte zuerst in den Einstellungen einen {0}-API-Schlüssel eintragen.',
+  'Der {0}-API-Schlüssel ist ungültig oder hat keine Berechtigung.',
+  'Kein Guthaben bei {0}. Bitte das Konto aufladen.',
+  'Zu viele KI-Anfragen oder kein Guthaben bei {0}.',
+  'Die Modellliste von {0} wurde nicht gefunden. Bitte die Adresse prüfen.',
+  '{0} hat die Anfrage abgelehnt ({1}).',
+  '{0} meldet einen Fehler ({1}).',
+  '{0} ist gerade nicht erreichbar.',
+  '{0} ist nicht erreichbar.',
+  '{0} hat eine unlesbare Antwort geliefert.',
+  '{0} hat eine zu große Antwort geliefert.',
+];
+/** {0} = Dienstname aus aiProviders.ts; bei „ist nicht erreichbar.“ (eigene Adresse) = Adresse ohne Leerzeichen */
+const AI_PATTERNS: [RegExp, string][] = AI_TEMPLATES.map((tpl) => {
+  const who = tpl.startsWith('{0} ist nicht erreichbar') ? '(\\S+)' : `(${AI_SERVICE_LABELS.join('|')})`;
+  return [new RegExp('^' + tpl.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace('{0}', who).replace('{1}', '(\\d+)') + '$'), tpl];
+});
+
 /** Fehlermeldungen des Servers sind Deutsch: übersetzen, bei „Text: Detail“ zumindest den Anfang */
 export function serverText(m: string): string {
   const full = T(m);
   if (full !== m) return full;
+  // Meldungen mit Dienstname und Statuscode: Muster mit {0} (Dienst) und {1} (Status), eine Übersetzung für alle Dienste
+  for (const [re, tpl] of AI_PATTERNS) {
+    const x = re.exec(m);
+    if (x && T(tpl) !== tpl) return T(tpl, x[1], x[2]);
+  }
   const i = m.indexOf(': ');
   return i > 0 ? `${T(m.slice(0, i))}: ${m.slice(i + 2)}` : m;
 }
@@ -167,10 +195,13 @@ async function req<T>(method: string, url: string, body?: unknown, signal?: Abor
   return data as T;
 }
 
+/** Sitzung oder Profil wechselt: Zwischenspeicher (z. B. KI-Einstellungen) verwerfen */
+const sessionChanged = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('inbox:session')); };
+
 export const api = {
   state: () => req<ServerState>('GET', '/api/state'),
-  setup: (b: { profileId?: string; name?: string; invite?: string; salt: string; key: string }) => req<{ recoveryCode: string; profileId: string }>('POST', '/api/vault/setup', b),
-  unlock: (profileId: string, key: string, code?: string, remember?: boolean) => req<{ ok: true; trust?: string }>('POST', '/api/vault/unlock', { profileId, key, code, remember, trust: trustStore.get(profileId) }),
+  setup: (b: { profileId?: string; name?: string; invite?: string; salt: string; key: string }) => req<{ recoveryCode: string; profileId: string }>('POST', '/api/vault/setup', b).then((r) => { sessionChanged(); return r; }),
+  unlock: (profileId: string, key: string, code?: string, remember?: boolean) => req<{ ok: true; trust?: string }>('POST', '/api/vault/unlock', { profileId, key, code, remember, trust: trustStore.get(profileId) }).then((r) => { sessionChanged(); return r; }),
   profiles: () => req<ProfileInfo[]>('GET', '/api/profiles'),
   createProfile: (name: string) => req<{ profile: PublicProfile; invite: string }>('POST', '/api/profiles', { name }),
   newInvite: (id: string) => req<{ invite: string }>('POST', `/api/profiles/${id}/invite`),
@@ -210,10 +241,10 @@ export const api = {
   totpSetup: () => req<{ secret: string; uri: string }>('POST', '/api/2fa/setup'),
   totpEnable: (code: string) => req<{ ok: true; trust?: string }>('POST', '/api/2fa/enable', { code }),
   totpDisable: (code: string) => req<{ ok: true }>('POST', '/api/2fa/disable', { code }),
-  recover: (profileId: string, code: string, salt: string, key: string) => req('POST', '/api/vault/recover', { profileId, code, salt, key }),
+  recover: (profileId: string, code: string, salt: string, key: string) => req('POST', '/api/vault/recover', { profileId, code, salt, key }).then((r) => { sessionChanged(); return r; }),
   changePassword: (salt: string, key: string, oldKey: string) => req('POST', '/api/vault/password', { salt, key, oldKey }),
   setComfort: (on: boolean) => req<{ comfort: boolean }>('POST', '/api/vault/comfort', { on }),
-  logout: () => req('POST', '/api/logout'),
+  logout: () => req('POST', '/api/logout').finally(sessionChanged),
 
   accounts: () => req<Account[]>('GET', '/api/accounts'),
   addAccount: (network: Network, label: string, config: Record<string, unknown>) => req<Account>('POST', '/api/accounts', { network, label, config }),
@@ -353,9 +384,15 @@ export const api = {
 
   ai: {
     settings: () => req<AiSettings>('GET', '/api/ai/settings'),
-    save: (patch: Record<string, string | null>) => req<AiSettings>('PUT', '/api/ai/settings', patch),
+    save: (patch: Record<string, string | null>) => {
+      const t = timeoutSignal(30_000);
+      return req<AiSettings>('PUT', '/api/ai/settings', patch, t.signal).catch((e) => {
+        if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw new ApiError(504, T('Keine Antwort vom Server. Bitte noch einmal versuchen.'));
+        throw e;
+      }).finally(t.clear);
+    },
     voices: () => req<Voice[]>('GET', '/api/ai/voices'),
-    openaiModels: () => req<string[]>('GET', '/api/ai/openai-models'),
+    models: (provider: Exclude<AiProvider, 'anthropic'>) => req<string[]>('GET', `/api/ai/models/${provider}`),
     setChat: (id: string, on: boolean) => req<Chat>('POST', `/api/chats/${enc(id)}/ai`, { on }),
     summary: (id: string) => req<{ text: string }>('POST', `/api/chats/${enc(id)}/ai/summary`, {}),
     quick: (id: string) => req<{ key: string | null; suggestions: string[] }>('POST', `/api/chats/${enc(id)}/ai/quick`, {}),

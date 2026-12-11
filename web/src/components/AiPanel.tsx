@@ -31,7 +31,7 @@ export function AiPanel({ chat, target, replyTo, locked, onInfo, onClose, onUse,
       <div className="ai-panel">
         <div className="ai-head"><span className="ai-title"><Icon name="robot" size={18} /> {T('KI-Assistent')}</span><CloseBtn onClose={onClose} /></div>
         <div className="ai-empty">
-          <p>{T('Die KI schreibt Nachrichten für dich, fasst Chats zusammen und kann selbst antworten. Dafür braucht es einen Schlüssel für Claude oder ChatGPT.')}</p>
+          <p>{T('Die KI schreibt Nachrichten für dich, fasst Chats zusammen und kann selbst antworten. Dafür braucht es einen KI-Dienst wie Claude, ChatGPT, OpenRouter oder Mistral.')}</p>
           <button className="btn primary" onClick={openSettings}><Icon name="settings" size={18} /> {T('KI einrichten')}</button>
         </div>
       </div>
@@ -258,7 +258,7 @@ function AutoTab({ chat, onError }: { chat: Chat; onError: (t: string) => void }
         </div>
       </div>
       <textarea className="input small" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => note !== a.note && save({ note })}
-        placeholder={T('Hinweise für Claude, z. B. „Bin bis 18 Uhr im Meeting, keine Termine zusagen“')} />
+        placeholder={T('Hinweise für die KI, z. B. „Bin bis 18 Uhr im Meeting, keine Termine zusagen“')} />
       <div className="ai-row">
         <label className="ai-inline">{T('Höchstens')}
           <select className="input small" value={a.max} onChange={(e) => save({ max: Number(e.target.value) })}>
