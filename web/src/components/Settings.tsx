@@ -30,7 +30,7 @@ const STATE_TEXT: Record<Account['status']['state'], string> = {
 type Page = 'me' | 'stats' | 'accounts' | 'lang' | 'ai' | 'push' | 'watch' | 'look' | 'backup' | 'storage' | 'security' | 'profiles' | 'server' | 'about' | `acc:${string}` | `conn:${ConnKind}`;
 
 const TITLES: Record<string, string> = {
-  me: T('Mein Profil'), stats: T('Statistik'), accounts: T('Messenger'), lang: T('Sprache'), ai: T('KI-Assistent'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Darstellung'), backup: T('Sicherung'), storage: T('Verbindungen'),
+  me: T('Mein Profil'), stats: T('Statistik'), accounts: T('Messenger'), lang: T('Sprache'), ai: T('KI-Assistent'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Aussehen'), backup: T('Sicherung'), storage: T('Verbindungen'),
   security: T('Sicherheit'), profiles: T('Profile'), server: T('Server'), about: T('Über Chorus'),
 };
 
@@ -218,7 +218,7 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
               <Row tile={<Tile color="#ff3b30" icon="bell" />} title={T('Benachrichtigungen')} value={pushOn ? T('Push an') : undefined} onClick={() => go('push')} />
               <Row tile={<Tile color="#1c1c1e" icon="timer" />} title={T('Garmin-Uhr')} sub={T('Chats lesen und antworten')} onClick={() => go('watch')} />
               <Row tile={<Tile color="#5856d6" icon="globe" />} title={T('Sprache')} value={LANGS.find((l) => l.id === lang)?.name} onClick={() => go('lang')} />
-              <Row tile={<Tile color="#007aff" icon="palette" />} title={T('Darstellung')} value={bubbleMode} onClick={() => go('look')} />
+              <Row tile={<Tile color="#007aff" icon="palette" />} title={T('Aussehen')} value={bubbleMode} onClick={() => go('look')} />
             </div>
 
             <div className="ios-card">

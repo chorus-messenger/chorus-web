@@ -24,6 +24,7 @@ import { setTyping } from './effects';
 import { setBroadcast } from './broadcastState';
 import { notice, undoable, useUndoHidden } from './undo';
 import { UndoToast } from './components/UndoToast';
+import { syncPrefs } from './prefs';
 
 /**
  * Frisch geladene Liste mit der alten abgleichen: Unveränderte Einträge behalten ihr altes Objekt.
@@ -123,6 +124,8 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   });
   const setFilter = useCallback((f: Filter) => { setFilterRaw(f); localStorage.setItem('inbox:filter', JSON.stringify({ nets: f.nets, unread: f.unread })); }, []);
   const [panel, setPanel] = useState<Panel>(null);
+  const [, setPrefsGen] = useState(0);
+  useEffect(() => { const h = () => setPrefsGen((n) => n + 1); window.addEventListener('chorus:prefs', h); return () => window.removeEventListener('chorus:prefs', h); }, []);
   const [online, setOnline] = useState(true);
   // Kurze Unterbrechungen (App im Hintergrund, Netzwechsel) nicht melden, nur wenn es länger nicht klappt
   const offTimer = useRef<number | null>(null);
@@ -136,6 +139,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   // Erstes Laden (erst, wenn der Server die Anmeldung bestätigt hat)
   useEffect(() => {
     if (!live) return;
+    void syncPrefs(); // Aussehen & Co. vom Profil übernehmen (gleich auf allen Geräten)
     api.planned().then(setPlanned).catch(() => {});
     api.accounts().then((a) => { setAccounts(a); if (!a.some((x) => x.network !== 'notes')) setPanel('add'); });
     api.chats().then(async (cs) => {
@@ -203,6 +207,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       setMessages((ms) => { const list = ms.get(e.chatId); return list ? new Map(ms).set(e.chatId, list.filter((m) => m.id !== e.id)) : ms; });
     } else if (e.type === 'planned') setPlanned(e.items);
     else if (e.type === 'broadcast') setBroadcast(e.job);
+    else if (e.type === 'prefs') { if (e.ts !== Number(localStorage.getItem('inbox:prefsTs'))) void syncPrefs(); }
     else if (e.type === 'reminder') {
       const c = e.chat;
       if (c) {

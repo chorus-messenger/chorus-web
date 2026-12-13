@@ -1424,6 +1424,21 @@ async function saveToStorage(req: FastifyRequest, id: string, idx: string) {
 }
 app.get('/api/media', async (req) => ({ autoSave: H(req).autoSaveMedia }));
 app.put('/api/media', async (req) => { H(req).autoSaveMedia = !!(req.body as any)?.autoSave; return { autoSave: H(req).autoSaveMedia }; });
+// ---------- Oberflächen-Einstellungen (geräteübergreifend) ----------
+app.get('/api/prefs', async (req) => H(req).uiPrefs);
+app.put('/api/prefs', async (req) => {
+  const b = (req.body ?? {}) as { prefs?: unknown; ts?: unknown };
+  if (!b.prefs || typeof b.prefs !== 'object') throw Object.assign(new Error('prefs fehlt'), { statusCode: 400 });
+  const prefs: Record<string, string> = {};
+  for (const [k, v] of Object.entries(b.prefs as Record<string, unknown>)) {
+    if (!/^inbox:[\w.:-]{1,40}$/.test(k) || typeof v !== 'string' || v.length > 1_600_000) continue;
+    prefs[k] = v;
+  }
+  const ts = Number(b.ts) || Date.now();
+  H(req).setUiPrefs(prefs, ts);
+  return { ts };
+});
+
 app.get('/api/keep-deleted', async (req) => ({ on: H(req).keepDeleted }));
 app.put('/api/keep-deleted', async (req) => { H(req).keepDeleted = !!(req.body as any)?.on; return { on: H(req).keepDeleted }; });
 

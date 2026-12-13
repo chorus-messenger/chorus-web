@@ -11,6 +11,7 @@ import {
 import { haptic, hapticsOn, setHaptics } from '../haptics';
 import { Icon } from './Icon';
 import { T } from '../i18n';
+import { FONT_STEPS, loadFont, prefsLocalOnly, saveFont, setPrefsLocalOnly } from '../prefs';
 
 /** Eine Farbzeile: Tippen klappt die Auswahl auf (Palette + eigene Farbe) */
 function ColorRow({ label, color, open, onToggle, onPick, auto }: { label: string; color: string; open: boolean; onToggle: () => void; onPick: (c: string) => void; auto?: boolean }) {
@@ -42,8 +43,10 @@ function ColorRow({ label, color, open, onToggle, onPick, auto }: { label: strin
   );
 }
 
-/** Einstellungen → Darstellung: Sprechblasen, Chat-Hintergrund, Animation */
+/** Einstellungen → Aussehen (auch im Chat unter „Aussehen → Alle Chats“): Farben, Schrift, Hintergrund, Bewegung */
 export function BubbleSection({ nets }: { nets: Network[] }) {
+  const [local, setLocal] = useState(prefsLocalOnly);
+  const [font, setFont] = useState(loadFont);
   const [b, setB] = useState<BubbleSettings>(loadBubbles);
   const set = (n: BubbleSettings) => { setB(n); saveBubbles(n); };
   const [open, setOpen] = useState<string | null>(null);
@@ -68,6 +71,26 @@ export function BubbleSection({ nets }: { nets: Network[] }) {
       <span className="pv out" style={{ background: outColor, color: ink(outColor) }}>{T('Klar, um acht bei dir?')}</span>
     </div>
 
+    <div className="ios-card">
+      <label className="ios-row toggle-row">
+        <span className="ios-row-main">
+          <span className="ios-row-text"><span className="ios-title">{T('Auf allen Geräten gleich')}</span><small>{local ? T('Nur dieses Gerät') : T('Wird in deinem Profil gespeichert')}</small></span>
+          <input type="checkbox" className="switch" checked={!local} onChange={(e) => { setLocal(!e.target.checked); setPrefsLocalOnly(!e.target.checked); }} />
+        </span>
+      </label>
+    </div>
+    <p className="ios-foot" style={{ marginTop: -18 }}>{T('Farben, Schrift, Hintergründe, Chat-Designs und Schalter gelten dann auf iPhone, iPad und Computer gleich.')}</p>
+
+    <p className="ios-caption">{T('Schriftgröße')}</p>
+    <div className="ios-card pad">
+      <div className="font-step">
+        <button className="icon-btn" disabled={font <= FONT_STEPS[0]} onClick={() => { const n = FONT_STEPS[Math.max(0, FONT_STEPS.indexOf(font) - 1)]; setFont(n); saveFont(n); }} aria-label={T('Kleiner')}><span style={{ fontSize: 13 }}>A</span></button>
+        <input type="range" min={0} max={FONT_STEPS.length - 1} step={1} value={FONT_STEPS.indexOf(font)} onChange={(e) => { const n = FONT_STEPS[Number(e.target.value)]; setFont(n); saveFont(n); }} aria-label={T('Schriftgröße')} />
+        <button className="icon-btn" disabled={font >= FONT_STEPS[FONT_STEPS.length - 1]} onClick={() => { const n = FONT_STEPS[Math.min(FONT_STEPS.length - 1, FONT_STEPS.indexOf(font) + 1)]; setFont(n); saveFont(n); }} aria-label={T('Größer')}><span style={{ fontSize: 21 }}>A</span></button>
+      </div>
+      <small className="muted">{font === 100 ? T('Standard') : `${font} %`} · {T('Für Chatliste, Nachrichten und Eingabefeld')}</small>
+    </div>
+
     <p className="ios-caption">{T('App-Farbe')}</p>
     <div className="ios-card pad">
       <div className="accent-grid">
@@ -77,7 +100,7 @@ export function BubbleSection({ nets }: { nets: Network[] }) {
           </button>
         ))}
       </div>
-      <small className="muted">{T('Für Knöpfe, Markierungen und deine Sprechblasen. Gilt für dieses Gerät.')}</small>
+      <small className="muted">{T('Für Knöpfe, Markierungen und deine Sprechblasen.')}</small>
     </div>
 
     <p className="ios-caption">{T('Meine Sprechblasen')}</p>
@@ -124,7 +147,6 @@ export function BubbleSection({ nets }: { nets: Network[] }) {
       }} />
       {hasImg && <button className="link-btn" style={{ justifySelf: 'start' }} onClick={() => file.current?.click()}>{T('Anderes Bild wählen …')}</button>}
       {err && <small style={{ color: "var(--danger)" }}>{err}</small>}
-      <small className="muted">{T('Der Hintergrund gilt für dieses Gerät.')}</small>
     </div>
 
     <p className="ios-caption">{T('Links')}</p>
@@ -153,7 +175,7 @@ export function BubbleSection({ nets }: { nets: Network[] }) {
         </span>
       </label>
     </div>
-    <p className="ios-foot">{T('Ein eigenes Design für einzelne Chats gibt es im Chat-Menü unter „Chat-Design“.')}</p>
+    <p className="ios-foot">{T('Ein eigenes Aussehen für einzelne Chats: im Chat oben rechts → „Aussehen“.')}</p>
 
     <p className="ios-caption">{T('Effekte')}</p>
     <div className="ios-card">
