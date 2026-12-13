@@ -98,16 +98,17 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
   // Menü nach dem Rendern mit seiner echten Größe in den sichtbaren Bereich schieben (Höhe hängt von den Einträgen ab)
   const menuBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const box = menuBox.current;
-    if (!box || !menu) return;
+    const box = menuBox.current, m = menu ?? menuShown;
+    if (!box || !m) return;
     const vv = window.visualViewport;
     const vw = vv?.width ?? window.innerWidth, vh = vv?.height ?? window.innerHeight, oy = vv?.offsetTop ?? 0, ox = vv?.offsetLeft ?? 0;
     box.style.maxHeight = `${vh - 16}px`;
     if (window.innerWidth < 640) return; // unten als Blatt, nur Höhe begrenzen
-    const r = box.getBoundingClientRect();
-    box.style.left = `${Math.max(ox + 8, Math.min(menu.x, ox + vw - r.width - 8))}px`;
-    box.style.top = `${Math.max(oy + 8, Math.min(menu.y, oy + vh - r.height - 8))}px`;
-  }, [menu]);
+    // offsetWidth/-Height statt getBoundingClientRect: die Einblend-Animation skaliert, das würde zu klein messen
+    const w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = `${Math.max(ox + 8, Math.min(m.x, ox + vw - w - 8))}px`;
+    box.style.top = `${Math.max(oy + 8, Math.min(m.y, oy + vh - h - 8))}px`;
+  }, [menu, menuShown, menuAnim.mounted]); // das Menü erscheint erst einen Durchgang nach menu (menuShown/useExit)
   useEffect(() => { if (menu) setMenuShown(menu); }, [menu]);
   useEffect(() => {
     if (!aiOpen) return;
