@@ -7,6 +7,7 @@ import { api, attachmentUrl, type Account, type Chat, type Message, type Planned
 import { WhenPicker, whenLabel } from './WhenPicker';
 import { NETWORKS, QUICK_REACTIONS, adjLang, dayLabel } from '../util';
 import { undoable, useUndoHidden } from '../undo';
+import { Tip } from './Tip';
 import { TranslateSheet } from './TranslateSheet';
 import { ChatThemeSheet } from './ChatThemeSheet';
 import { chatThemeStyle, loadChatTheme } from '../bubbles';
@@ -76,7 +77,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   }, []);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
-  const [menu, setMenu] = useState<{ m: Message; x: number; y: number; picker?: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ m: Message; x: number; y: number; picker?: boolean; more?: boolean } | null>(null);
   // Erlaubte Reaktionen je Chat (Telegram-Gruppen schränken das ein); undefined = noch nicht geladen
   const [, setAllowedTick] = useState(0);
   const menuChat = menu?.m.chatId;
@@ -373,7 +374,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
           <small>{chat.peer ? <><span className="dot" style={{ background: NETWORKS.email.color }} />{chat.peer.name !== chat.peer.id ? chat.peer.name : chat.peer.id}</> : multi ? linked.map((c) => <Fragment key={c.id}><span className="dot" style={{ background: NETWORKS[c.network].color }} />{NETWORKS[c.network].name} </Fragment>) : notes ? <>{T('Nur für dich, auf allen Geräten')}{ttl ? ` · ⏳ ${TTLS.find((x) => x[0] === ttl)?.[1] ?? ''}` : ''}</> : <><span className="dot" style={{ background: NETWORKS[chat.network].color }} />{NETWORKS[chat.network].name}{account && account.label !== NETWORKS[chat.network].name ? ` · ${account.label}` : ''}</>}{!connected && T(' · nicht verbunden')}{tr?.on && <span> · 🌐 {tr.langName ?? T('Übersetzung an')}</span>}{chat.autopilot?.on && <span className="autopilot-tag"> {T('· 🤖 Autobot (')}{chat.autopilot.max - chat.autopilot.used} {T('übrig)')}</span>}</small>
         </div>
         </button>
-        <button className={`icon-btn ai-compose ${aiOpen ? 'on' : ''}`} onClick={() => setAiOpen((v) => !v)} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="robot" /></button>
+        <button className={`icon-btn ai-compose ${aiOpen ? 'on' : ''}`} onClick={() => setAiOpen((v) => !v)} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="sparkle" /></button>
         <div className="menu-wrap">
           <button className="icon-btn" onClick={() => setHeadMenu((v) => !v)} aria-label={T('Chat-Menü')}><Icon name="more" /></button>
           {headMenu && <div className="menu-catcher" onClick={() => setHeadMenu(false)} onTouchStart={() => setHeadMenu(false)} />}
@@ -388,7 +389,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
                 </div>
               </> : <>
               <button onClick={() => { setHeadMenu(false); setContact(true); }}><Icon name="user" size={18} />{chat.kind === 'direct' ? T('Kontaktprofil') : T('Gruppeninfo')}</button>
-              <button onClick={() => { setHeadMenu(false); setTrSheet(true); }}><Icon name="globe" size={18} />{tr?.on ? T('Übersetzung · {0}', tr.langName ?? 'an') : T('Live-Übersetzung')}</button>
+              {ai?.features.text && <button onClick={() => { setHeadMenu(false); setAiOpen(true); }}><Icon name="sparkle" size={18} />{T('KI in diesem Chat')}</button>}
               </>}
               <button onClick={() => { setHeadMenu(false); setThemeSheet(true); }}><Icon name="palette" size={18} />{T('Aussehen')}</button>
               {onGallery && <button onClick={() => { setHeadMenu(false); onGallery(); }}><Icon name="gallery" size={18} />{T('Medien, Dateien & Links')}</button>}
@@ -441,7 +442,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
       {aiAnim.mounted && <div className={`ai-backdrop ${aiAnim.closing ? 'out' : ''}`} onClick={() => setAiOpen(false)} />}
       <div className={`chat-dock ${aiAnim.mounted ? 'ai-on' : ''}`} ref={dockRef}>
         {aiAnim.mounted && <div className={`ai-sheet ${aiAnim.closing ? 'out' : ''}`}>
-          <AiPanel chat={chat} replyTo={replyTo} onClose={() => setAiOpen(false)} onError={flash}
+          <AiPanel chat={chat} replyTo={replyTo} onClose={() => setAiOpen(false)} onError={flash} onTranslate={() => setTrSheet(true)}
             onUse={(text) => { setInject({ text, n: Date.now() }); setAiOpen(false); }} />
         </div>}
         {scheduled.length > 0 && (
@@ -459,6 +460,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
             ))}
           </div>
         )}
+        {messages && messages.length > 2 && !aiOpen && <Tip id="chat-gestures"><b>{T('Tipp:')}</b> {T('Blase nach rechts wischen = antworten, nach links = Infos. Doppelt tippen = ❤️. Lange drücken = alle Aktionen.')}</Tip>}
         {!aiOpen && !editing && draftEmpty && ai?.features.text && ai.quickReplies !== false && chat.aiEnabled && (
           <QuickReplies chatId={chat.id} last={messages?.at(-1)} onUse={(t) => setInject({ text: t, n: Date.now() })} />
         )}
@@ -489,28 +491,33 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
                 <button className="more" onClick={() => setMenu({ ...menu, picker: true })} title="Weitere"><Icon name="plus" size={18} /></button>
               </div>}
               <div className="menu-list">
-                <button onClick={() => { setReplyTo(menu.m); setEditing(null); setMenu(null); }}><Icon name="reply" size={18} />{T('Antworten')}</button>
-                {!menu.m.deleted && (menu.m.text || menu.m.attachments.length > 0) && <button onClick={() => { setForward(menu.m); setMenu(null); }}><Icon name="forward" size={18} />{T('Weiterleiten')}</button>}
-                {reminders.has(menu.m.id)
-                  ? <button onClick={() => { const m = menu.m; setMenu(null); const p = mine.find((x) => x.kind === 'remind' && x.messageId === m.id); if (p) undoable(T('Erinnerung gelöscht'), () => api.unplan(p.id), { onError: flash }); }}><Icon name="alarm" size={18} />{T('Erinnerung löschen')}</button>
-                  : <button onClick={() => { setRemindFor(menu.m); setMenu(null); }}><Icon name="alarm" size={18} />{T('Erinnern …')}</button>}
-                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); guard(async () => { await api.mark(m.id, { pinned: !m.pinnedAt }); if (!m.pinnedAt) setPinIdx(0); flash(m.pinnedAt ? T('Nicht mehr angeheftet') : T('Oben angeheftet')); }); }}><Icon name="pin" size={18} />{menu.m.pinnedAt ? T('Nicht mehr anheften') : T('Anheften')}</button>}
-                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); guard(async () => { await api.mark(m.id, { starred: !m.starred }); flash(m.starred ? T('Nicht mehr gemerkt') : T('Gemerkt')); }); }}><Icon name="star" size={18} />{menu.m.starred ? T('Nicht mehr merken') : T('Merken')}</button>}
-                {ai?.features.text && !menu.m.deleted && !menu.m.translation && (menu.m.text || menu.m.transcript) && <button onClick={() => { const m = menu.m; setMenu(null); flash(T('Wird übersetzt …')); api.ai.translateOne(m.id).then((r) => { if (r.already) flash(T('Die Nachricht ist schon Deutsch.')); }).catch((e: any) => flash(e.message ?? T('Fehler'))); }}><Icon name="globe" size={18} />{T('Übersetzen')}</button>}
-                {ai?.features.text && !menu.m.deleted && (menu.m.text || menu.m.transcript) && <button onClick={() => { setOrganizeFor(menu.m); setMenu(null); }}><Icon name="sparkle" size={18} />{T('Termin, Aufgabe, Einkauf …')}</button>}
+                <button onClick={() => { setReplyTo(menu.m); setEditing(null); setMenu(null); }}><Icon name="reply" size={18} />{T('Antworten')}<small className="menu-hint">{T('oder nach rechts wischen')}</small></button>
                 {menu.m.text && <button onClick={() => { navigator.clipboard?.writeText(menu.m.text); setMenu(null); flash(T('Kopiert')); }}><Icon name="copy" size={18} />{T('Text kopieren')}</button>}
+                {!menu.m.deleted && (menu.m.text || menu.m.attachments.length > 0) && <button onClick={() => { setForward(menu.m); setMenu(null); }}><Icon name="forward" size={18} />{T('Weiterleiten')}</button>}
                 {menu.m.attachments.map((a, i) => standalone || !['image', 'sticker', 'video'].includes(a.kind)
                   // Als Home-Bildschirm-App führt ein Download-Link auf eine Seite ohne Rückweg: in der eigenen Vorschau öffnen
                   ? <button key={i} onClick={() => { const m = menu.m; setMenu(null); openFile(m, i); }}><Icon name="share" size={18} />{a.kind === 'file' ? T('Öffnen / Teilen') : T('Teilen / Sichern')}{menu.m.attachments.length > 1 ? ` (${a.name})` : ''}</button>
                   : <a key={i} href={attachmentUrl(menu.m, i, true)} download={a.name} onClick={() => setMenu(null)}><Icon name="download" size={18} />{a.kind === 'image' ? T('Bild speichern') : T('Herunterladen')}</a>
                 )}
+                {menu.m.fromMe && menu.m.text && !menu.m.attachments.length && <button onClick={() => { setEditing(menu.m); setReplyTo(null); setMenu(null); }}><Icon name="edit" size={18} />{T('Bearbeiten')}</button>}
+                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); guard(async () => { await api.mark(m.id, { starred: !m.starred }); flash(m.starred ? T('Nicht mehr gemerkt') : T('Gemerkt')); }); }}><Icon name="star" size={18} />{menu.m.starred ? T('Nicht mehr merken') : T('Merken')}</button>}
+                <button className="danger" onClick={() => { const m = menu.m; setMenu(null); undoable(T('Nachricht gelöscht'), () => api.remove(m.id, false), { hide: [m.id], onError: flash }); }}><Icon name="trash" size={18} />{T('Für mich löschen')}</button>
+                {!menu.more && <button className="menu-more" onClick={() => setMenu({ ...menu, more: true })}><Icon name="more" size={18} />{T('Mehr …')}</button>}
+                {menu.more && <>
+                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); guard(async () => { await api.mark(m.id, { pinned: !m.pinnedAt }); if (!m.pinnedAt) setPinIdx(0); flash(m.pinnedAt ? T('Nicht mehr angeheftet') : T('Oben angeheftet')); }); }}><Icon name="pin" size={18} />{menu.m.pinnedAt ? T('Nicht mehr anheften') : T('Anheften')}</button>}
+                {reminders.has(menu.m.id)
+                  ? <button onClick={() => { const m = menu.m; setMenu(null); const p = mine.find((x) => x.kind === 'remind' && x.messageId === m.id); if (p) undoable(T('Erinnerung gelöscht'), () => api.unplan(p.id), { onError: flash }); }}><Icon name="alarm" size={18} />{T('Erinnerung löschen')}</button>
+                  : <button onClick={() => { setRemindFor(menu.m); setMenu(null); }}><Icon name="alarm" size={18} />{T('Erinnern …')}</button>}
+                <button onClick={() => { setInfoFor(menu.m); setMenu(null); }}><Icon name="info" size={18} />{T('Infos')}<small className="menu-hint">{T('oder Blase nach links wischen')}</small></button>
                 {!menu.m.deleted && menu.m.attachments.flatMap((a, i) => targetsFor(storage, a).map((t) => (
                   <button key={`${t}${i}`} onClick={() => { const m = menu.m; setMenu(null); if (t === 'nextcloud') { openSaveAs(m, i); return; } flash(T('Wird gespeichert …')); saveAttachment(m, i, t).then(flash, (e: any) => flash(e.message ?? T('Fehler'))); }}>
                     <Icon name={t === 'nextcloud' ? 'folder' : 'cloud'} size={18} />{t === 'nextcloud' ? T('In Nextcloud speichern …') : TARGET_LABEL[t]}{menu.m.attachments.length > 1 ? ` (${a.name})` : ''}</button>
                 )))}
-                {menu.m.fromMe && menu.m.text && !menu.m.attachments.length && <button onClick={() => { setEditing(menu.m); setReplyTo(null); setMenu(null); }}><Icon name="edit" size={18} />{T('Bearbeiten')}</button>}
+                {ai?.features.text && !menu.m.deleted && (menu.m.text || menu.m.transcript) && <div className="menu-label"><Icon name="sparkle" size={13} /> {T('KI')}</div>}
+                {ai?.features.text && !menu.m.deleted && !menu.m.translation && (menu.m.text || menu.m.transcript) && <button onClick={() => { const m = menu.m; setMenu(null); flash(T('Wird übersetzt …')); api.ai.translateOne(m.id).then((r) => { if (r.already) flash(T('Die Nachricht ist schon Deutsch.')); }).catch((e: any) => flash(e.message ?? T('Fehler'))); }}><Icon name="globe" size={18} />{T('Übersetzen')}</button>}
+                {ai?.features.text && !menu.m.deleted && (menu.m.text || menu.m.transcript) && <button onClick={() => { setOrganizeFor(menu.m); setMenu(null); }}><Icon name="sparkle" size={18} />{T('Termin, Aufgabe, Einkauf …')}</button>}
                 {menu.m.fromMe && <button className="danger" onClick={() => { const m = menu.m; setMenu(null); undoable(T('Für alle gelöscht'), () => api.remove(m.id, true), { hide: [m.id], onError: flash }); }}><Icon name="trash" size={18} />{T('Für alle löschen')}</button>}
-                <button className="danger" onClick={() => { const m = menu.m; setMenu(null); undoable(T('Nachricht gelöscht'), () => api.remove(m.id, false), { hide: [m.id], onError: flash }); }}><Icon name="trash" size={18} />{T('Für mich löschen')}</button>
+                </>}
               </div>
             </>)}
           </div>
