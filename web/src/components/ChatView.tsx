@@ -43,6 +43,29 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   // Nachrichten, deren Löschen noch rückgängig gemacht werden kann, schon ausblenden
   const hiddenIds = useUndoHidden();
   const messages = useMemo(() => hiddenIds.size && allMessages ? allMessages.filter((m) => !hiddenIds.has(m.id)) : allMessages, [allMessages, hiddenIds]);
+  // Gezeichnet wird nur ein Fenster ab einer Startnachricht (anfangs die neuesten ~90, mindestens alle Ungelesenen).
+  // Neue Nachrichten kommen unten dazu, beim Hochscrollen wächst das Fenster in Schritten. Lange Verläufe bleiben so flüssig.
+  const startRef = useRef<string | null>(null);
+  const fullRef = useRef(false);
+  const [winTick, setWinTick] = useState(0);
+  const firstWindow = useRef(Math.max(WINDOW, linked.reduce((k, c) => k + (c.unread || 0), 0) + 30));
+  const shown = useMemo(() => {
+    if (!messages) return messages;
+    let i = startRef.current ? messages.findIndex((m) => m.id === startRef.current) : -1;
+    // Zeigte das Fenster schon alles und kamen ältere vom Server dazu (Hochscrollen), diese auch zeigen
+    if (i < 0 || fullRef.current) { i = fullRef.current ? 0 : Math.max(0, messages.length - firstWindow.current); startRef.current = messages[i]?.id ?? null; }
+    fullRef.current = i === 0;
+    return i > 0 ? messages.slice(i) : messages;
+  }, [messages, winTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Fenster nach oben erweitern; false = es ist schon alles Geladene sichtbar */
+  const growWindow = (to?: number) => {
+    if (!messages) return false;
+    const i = messages.findIndex((m) => m.id === startRef.current);
+    if (i <= 0) return false;
+    startRef.current = messages[Math.max(0, Math.min(i - WINDOW_STEP, to ?? Infinity))].id;
+    setWinTick((t) => t + 1);
+    return true;
+  };
   const scroller = useRef<HTMLDivElement>(null);
   // Kopf (+ Pin-Leiste) liegt glasig über der Liste; ihre Höhe wird als --top-h zum Abstand oben.
   const topRef = useRef<HTMLDivElement>(null);
@@ -198,24 +221,24 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   const prevLast = useRef<string | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el || !messages) return;
-    const first = messages[0]?.id ?? null;
-    if (prevLen.current && messages.length > prevLen.current && (first !== prevFirst.current || messages.at(-1)?.id === prevLast.current)) {
+    if (!el || !shown) return;
+    const first = shown[0]?.id ?? null;
+    if (prevLen.current && shown.length > prevLen.current && (first !== prevFirst.current || shown.at(-1)?.id === prevLast.current)) {
       el.scrollTop = el.scrollHeight - prevHeight.current + el.scrollTop; // älteres oben eingefügt (bei verknüpften Chats auch mittendrin)
     } else if (prevLen.current === 0 && firstNew.current && toNewSep()) {
       anchorNew.current = true;
-    } else if (prevLen.current === 0 || atBottom || (messages.at(-1)?.fromMe && messages.at(-1)?.id !== prevLast.current)) {
+    } else if (prevLen.current === 0 || atBottom || (shown.at(-1)?.fromMe && shown.at(-1)?.id !== prevLast.current)) {
       // Nur bei einer wirklich neuen eigenen Nachricht nach unten springen, nicht bei jeder Aktualisierung
       // (Lesebestätigung, Reaktion …), sonst reißt es einen beim Hochscrollen immer wieder nach unten
       el.scrollTop = el.scrollHeight;
     }
-    const last = messages.at(-1);
+    const last = shown.at(-1);
     if (prevLen.current && last?.fromMe && last.id !== prevLast.current && takeRise()) rise(el.querySelector(`[data-remote="${CSS.escape(last.remoteId)}"]`));
     prevLast.current = last?.id ?? null;
-    prevLen.current = messages.length;
+    prevLen.current = shown.length;
     prevFirst.current = first;
     prevHeight.current = el.scrollHeight;
-  }, [messages]);
+  }, [shown]);
 
   // Bilder/Vorschauen laden nach: unten bleiben, statt dass der Chat ruckelnd nach oben rutscht
   const inner = useRef<HTMLDivElement>(null);
@@ -236,6 +259,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
     setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
     // Ältere Nachrichten nachladen. Gibt es keine mehr (z. B. Signal ohne alten Verlauf), nicht immer wieder fragen:
     // jedes erfolglose Nachladen ließ den Chat oben springen.
+    if (el.scrollTop < 200 && growWindow()) return;
     if (el.scrollTop < 200 && !loadingRef.current && messages?.length && exhausted.current !== chat.id) {
       loadingRef.current = true;
       const t = setTimeout(() => setLoadingOld(true), 300); // Hinweis nur, wenn es dauert
@@ -244,7 +268,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
       if (!more) exhausted.current = chat.id;
       loadingRef.current = false;
     }
-  }, [loadOlder, messages?.length, chat.id]);
+  }, [loadOlder, messages, chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const storage = useStorage();
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(''), 2500); };
@@ -302,8 +326,10 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   // Gesprungen aus Suche, Galerie oder Erinnerung
   useEffect(() => {
     if (!focus || !messages?.some((m) => m.id === focus.id)) return;
+    const fi = messages.findIndex((m) => m.id === focus.id);
+    if (shown && !shown.some((m) => m.id === focus.id)) { growWindow(Math.max(0, fi - 10)); return; } // nach dem Erweitern läuft der Effekt erneut
     requestAnimationFrame(() => requestAnimationFrame(() => jump(focus.remoteId)));
-  }, [focus?.n, messages?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focus?.n, messages?.length, shown?.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Gruppen: Profilbilder der Absender (wie bei Signal neben der ersten Nachricht einer Folge)
   const [senderAv, setSenderAv] = useState<Record<string, string>>({});
@@ -324,7 +350,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   const items = useMemo(() => {
     const out: { m: Message; day?: string; showName: boolean; album?: Message[] }[] = [];
     let lastDay = '', lastSender = '';
-    for (const m of messages ?? []) {
+    for (const m of shown ?? []) {
       const d = new Date(m.ts).toDateString();
       const day = d !== lastDay ? dayLabel(m.ts) : undefined;
       // Mehrere Fotos kurz hintereinander (z. B. WhatsApp schickt jedes einzeln): an die vorige Blase anhängen
@@ -339,7 +365,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
       lastDay = d; lastSender = m.senderId;
     }
     return out;
-  }, [messages]);
+  }, [shown]);
 
   // Blase gewischt: rechts = antworten (Tastatur gleich in der Geste öffnen, sonst lässt iOS sie zu), links = Infos
   const [infoFor, setInfoFor] = useState<Message | null>(null);
@@ -545,6 +571,10 @@ function menuPos(m: { x: number; y: number; picker?: boolean }): React.CSSProper
 }
 
 export { previewOf };
+
+/** Fenster der gezeichneten Nachrichten: anfangs so viele, beim Hochscrollen je so viele mehr */
+const WINDOW = 90;
+const WINDOW_STEP = 60;
 
 /** Ab so vielen Ungelesenen bietet der Chat „Was hab ich verpasst?“ an */
 const CATCHUP_MIN = 8;

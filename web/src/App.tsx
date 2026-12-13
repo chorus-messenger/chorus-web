@@ -1,18 +1,19 @@
 import { SaveAsHost } from './components/NextcloudBrowser';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { syncPush } from './push';
 import { setPlanned, usePlanned } from './plannedState';
-import { Gallery } from './components/Gallery';
-import { MineSheet } from './components/MineSheet';
+import { lazyNamed } from './lazy';
+const Gallery = lazyNamed(() => import('./components/Gallery'), 'Gallery');
+const MineSheet = lazyNamed(() => import('./components/MineSheet'), 'MineSheet');
+const Settings = lazyNamed(() => import('./components/Settings'), 'Settings');
+const AccountWizard = lazyNamed(() => import('./components/AccountWizard'), 'AccountWizard');
+const NewChat = lazyNamed(() => import('./components/NewChat'), 'NewChat');
 import { api, connectEvents, type Account, type Chat, type HubEvent, type MediaKind, type Message, type Network, type ServerState } from './api';
 import { keyStore, lastProfile } from './keys';
 import { Lock } from './components/Lock';
 import { ChatList } from './components/ChatList';
 import { ChatView } from './components/ChatView';
-import { AccountWizard } from './components/AccountWizard';
-import { Settings } from './components/Settings';
-import { NewChat } from './components/NewChat';
 import { Lightbox } from './components/Lightbox';
 import { FileViewer } from './components/FileViewer';
 import { PlayerBar } from './components/PlayerBar';
@@ -20,7 +21,7 @@ import { usePlayer } from './player';
 import { Rail, Avatar } from './components/Rail';
 import { previewOf } from './components/Message';
 import { T } from './i18n';
-import { clearSnapshot, readSnapshot, writeSnapshot, type Snapshot } from './snapshot';
+import { clearSnapshot, readSnapshot, snapshotLastTs, writeSnapshot, type Snapshot } from './snapshot';
 import { setTyping } from './effects';
 import { setBroadcast } from './broadcastState';
 import { notice, undoable, useUndoHidden } from './undo';
@@ -146,9 +147,14 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     api.accounts().then((a) => { setAccounts(a); if (!a.some((x) => x.network !== 'notes')) setPanel('add'); });
     api.chats().then(async (cs) => {
       setChats(new Map(cs.map((c) => [c.id, c])));
-      // Die obersten Chats schon vorladen, damit sie beim Antippen sofort da sind
+      // Die obersten Chats schon vorladen, damit sie beim Antippen sofort da sind.
+      // Was der gespeicherte Stand schon bis zur neuesten Nachricht kennt, nicht neu holen (beim Öffnen wird ohnehin abgeglichen).
+      const known = snapshotLastTs(snap);
       const top = [...cs].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastTs - a.lastTs).slice(0, 25);
-      for (const c of top) await prefetch(c.id);
+      for (const c of top) {
+        if ((known.get(c.id) ?? -1) >= c.lastTs) { loaded.current.add(c.id); fromSnap.current.delete(c.id); continue; }
+        await prefetch(c.id);
+      }
     });
   }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -517,9 +523,9 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
           </div>
         )}
       </main>
-      {panel === 'add' && <AccountWizard server={server} accounts={nets} onClose={() => setPanel(null)} />}
-      {panel === 'new' && <NewChat chats={sortedChats} accounts={nets} onOpen={openChat} onClose={() => setPanel(null)}
-        onFound={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) if (!n.has(c.id)) n.set(c.id, c); return n; })} />}
+      <Suspense fallback={null}>{panel === 'add' && <AccountWizard server={server} accounts={nets} onClose={() => setPanel(null)} />}</Suspense>
+      <Suspense fallback={null}>{panel === 'new' && <NewChat chats={sortedChats} accounts={nets} onOpen={openChat} onClose={() => setPanel(null)}
+        onFound={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) if (!n.has(c.id)) n.set(c.id, c); return n; })} />}</Suspense>
       <Lightbox />
       <FileViewer />
       <SaveAsHost />
@@ -530,16 +536,16 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
           <span className="iab-text"><b>{banner.chat.alias || banner.chat.title}</b><span>{banner.text}</span></span>
         </button>
       )}
-      {mine && <MineSheet chats={chats} name={server.profile?.name ?? ''} onClose={() => setMine(false)}
+      <Suspense fallback={null}>{mine && <MineSheet chats={chats} name={server.profile?.name ?? ''} onClose={() => setMine(false)}
         onGallery={(tab) => setGallery({ title: tab === 'starred' ? T('Gemerkt') : T('Medien, Dateien & Links'), tab })}
         onOpenChat={(id) => { setMine(false); openChat(id); }}
         onOpenPlanned={(p) => {
           setMine(false);
           const m = p.messageId ? [...messages.values()].flat().find((x) => x.id === p.messageId) : null;
           if (m) void openAt(m); else openChat(p.chatId);
-        }} />}
-      {gallery && <Gallery key={gallery.tab ?? 'media'} tab={gallery.tab} chatIds={gallery.ids} title={gallery.title} chats={chats} onClose={() => setGallery(null)} onOpen={(m) => void openAt(m)} />}
-      {panel === 'settings' && <Settings initial={settingsAt} server={server} accounts={nets} onOpenChat={(id) => { setPanel(null); openChat(id); }} onClose={() => setPanel(null)} onAdd={() => setPanel('add')} onLocked={onLocked} onProfileChanged={onRefresh} onReload={reload} />}
+        }} />}</Suspense>
+      <Suspense fallback={null}>{gallery && <Gallery key={gallery.tab ?? 'media'} tab={gallery.tab} chatIds={gallery.ids} title={gallery.title} chats={chats} onClose={() => setGallery(null)} onOpen={(m) => void openAt(m)} />}</Suspense>
+      <Suspense fallback={null}>{panel === 'settings' && <Settings initial={settingsAt} server={server} accounts={nets} onOpenChat={(id) => { setPanel(null); openChat(id); }} onClose={() => setPanel(null)} onAdd={() => setPanel('add')} onLocked={onLocked} onProfileChanged={onRefresh} onReload={reload} />}</Suspense>
     </div>
   );
 }
