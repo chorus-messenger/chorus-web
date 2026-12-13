@@ -8,6 +8,7 @@ import { StatsPage } from './Stats';
 import { useLab } from '../labs';
 import { undoable, useUndoHidden } from '../undo';
 import { T } from '../i18n';
+import { bdayWhen, useBirthdays } from './Birthdays';
 
 /**
  * „Meins“: alles, was du selbst angelegt hast, an einem Ort – Gemerktes, Erinnerungen, geplante Nachrichten,
@@ -20,6 +21,7 @@ export function MineSheet({ chats, name, onClose, onGallery, onOpenChat, onOpenP
   const planned = usePlanned();
   const hidden = useUndoHidden();
   const statsOn = useLab('stats');
+  const bdays = useBirthdays(30);
   const [stats, setStats] = useState(false);
   const visible = planned.filter((p) => !hidden.has(p.id)).sort((a, b) => a.at - b.at);
   const reminders = visible.filter((p) => p.kind === 'remind');
@@ -61,6 +63,18 @@ export function MineSheet({ chats, name, onClose, onGallery, onOpenChat, onOpenP
               {reminders.length ? reminders.map((p) => <Item key={p.id} p={p} />)
                 : <p className="mine-empty">{T('Keine Erinnerungen. Lange auf eine Nachricht drücken → „Erinnern …“.')}</p>}
             </div>
+
+            {bdays.length > 0 && <>
+              <p className="ios-caption">{T('Geburtstage')} · {T('nächste 30 Tage')}</p>
+              <div className="ios-card">
+                {bdays.map((b) => (
+                  <button key={b.name} className="ios-row" disabled={!b.chatId} onClick={() => b.chatId && (onClose(), onOpenChat(b.chatId))}>
+                    <span className="ios-icon" style={{ background: '#f59e0b' }}><b>🎂</b></span>
+                    <span className="ios-row-main"><span className="ios-row-text"><span className="ios-title">{b.name}</span><small>{bdayWhen(b)}{b.age ? ` · ${T('wird {0}', b.age)}` : ''}</small></span></span>
+                  </button>
+                ))}
+              </div>
+            </>}
 
             <p className="ios-caption">{T('Geplante Nachrichten')}{scheduled.length ? ` · ${scheduled.length}` : ''}</p>
             <div className="ios-card">

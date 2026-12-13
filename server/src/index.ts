@@ -1447,6 +1447,9 @@ app.put('/api/prefs', async (req) => {
   return { ts };
 });
 
+// Adressbuch (CardDAV): Personen suchen für „Neue Nachricht“, Geburtstage der nächsten Tage
+app.get('/api/addressbook', async (req) => H(req).store.searchContacts(String((req.query as any)?.q ?? '')));
+app.get('/api/birthdays', async (req) => H(req).store.birthdays(Math.max(0, Math.min(60, Number((req.query as any)?.days) || 14))));
 app.get('/api/stealth', async (req) => ({ on: H(req).stealth }));
 app.put('/api/stealth', async (req) => { H(req).stealth = !!(req.body as any)?.on; return { on: H(req).stealth }; });
 app.get('/api/keep-deleted', async (req) => ({ on: H(req).keepDeleted }));

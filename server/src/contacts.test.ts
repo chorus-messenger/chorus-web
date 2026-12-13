@@ -46,3 +46,14 @@ test('Adressbuch-Quellen: Pfade nur für Nextcloud, URLs nur unterhalb der fremd
   assert.equal(c.okBook('https://evil.example/123/carddavhome/card/'), false);
   assert.equal(c.okBook('/123/carddavhome/card/'), false);
 });
+
+test('Geburtstag aus der vCard', async () => {
+  const { parseBday, parseVcards } = await import('./contacts.js');
+  assert.equal(parseBday('1985-02-14'), '1985-02-14');
+  assert.equal(parseBday('19850214'), '1985-02-14');
+  assert.equal(parseBday('--0214'), '0000-02-14');
+  assert.equal(parseBday('--02-14'), '0000-02-14');
+  assert.equal(parseBday('1985-13-01'), null);
+  const [c] = parseVcards('BEGIN:VCARD\r\nFN:Anna Berger\r\nTEL:+49 170 1234567\r\nBDAY:1990-12-14\r\nEND:VCARD');
+  assert.equal(c.bday, '1990-12-14');
+});

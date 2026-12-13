@@ -96,6 +96,7 @@ export class Store {
     this.migrateFts();
     // Kontakte aus CardDAV (Nextcloud): Schlüssel = Telefonnummer (nur Ziffern mit Ländervorwahl) oder E-Mail klein
     this.db.exec('CREATE TABLE IF NOT EXISTS contacts (key TEXT PRIMARY KEY, name TEXT NOT NULL, photo TEXT)');
+    if (!(this.q('PRAGMA table_info(contacts)').all() as { name: string }[]).some((c) => c.name === 'bday')) this.db.exec('ALTER TABLE contacts ADD COLUMN bday TEXT');
   }
 
   /**
@@ -198,14 +199,65 @@ export class Store {
   }
 
   // ---------- Kontakte (CardDAV) ----------
-  private contactCache: Map<string, { name: string; photo: string | null }> | null = null;
+  private contactCache: Map<string, { name: string; photo: string | null; bday: string | null }> | null = null;
   private contacts() {
     if (!this.contactCache) {
       this.contactCache = new Map();
-      for (const r of this.q('SELECT key, name, photo FROM contacts').all() as { key: string; name: string; photo: string | null }[])
-        this.contactCache.set(r.key, { name: r.name, photo: r.photo });
+      for (const r of this.q('SELECT key, name, photo, bday FROM contacts').all() as { key: string; name: string; photo: string | null; bday: string | null }[])
+        this.contactCache.set(r.key, { name: r.name, photo: r.photo, bday: r.bday });
     }
     return this.contactCache;
+  }
+  /** Name aus dem Adressbuch für einen Absender (Gruppen: Nummer/JID des Absenders) */
+  private senderContact(senderId: string): string | null {
+    const map = this.contacts();
+    if (!map.size || !senderId) return null;
+    for (const k of chatKeys(senderId)) { const hit = map.get(k); if (hit) return hit.name; }
+    return null;
+  }
+  /** Adressbuch durchsuchen (Neue Nachricht): je Person ein Eintrag mit allen Nummern/Adressen und passendem Einzelchat */
+  searchContacts(q: string, limit = 30): { name: string; keys: string[]; photo: boolean; chatId: string | null }[] {
+    const s = q.trim().toLowerCase(); if (s.length < 2) return [];
+    const digits = s.replace(/\D/g, '');
+    const by = new Map<string, { name: string; keys: string[]; photo: boolean }>();
+    for (const [k, v] of this.contacts()) {
+      if (!v.name.toLowerCase().includes(s) && !(digits.length >= 4 && k.includes(digits))) continue;
+      const e = by.get(v.name) ?? { name: v.name, keys: [], photo: !!v.photo };
+      e.keys.push(k); by.set(v.name, e);
+      if (by.size >= limit) break;
+    }
+    const chatOf = this.directChatByKey();
+    return [...by.values()].map((e) => ({ ...e, chatId: e.keys.map((k) => chatOf.get(k)).find(Boolean) ?? null }));
+  }
+  /** Schlüssel (Nummer/Adresse) → Einzelchat */
+  private directChatByKey(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const r of this.q(`SELECT c.id, c.remote_id, c.info, c.peer, c.last_ts FROM chats c WHERE c.kind='direct' ORDER BY c.last_ts ASC`).all() as any[]) {
+      const info = r.info ? JSON.parse(r.info) : null, peer = r.peer ? JSON.parse(r.peer) : null;
+      for (const k of chatKeys(r.remote_id, info?.phone, peer?.id)) out.set(k, r.id); // neuester gewinnt
+    }
+    return out;
+  }
+  /** Geburtstage der nächsten Tage (heute = 0), je Person einmal */
+  birthdays(days: number, now = new Date()): { name: string; date: string; inDays: number; age: number | null; chatId: string | null }[] {
+    const seen = new Map<string, { name: string; bday: string; keys: string[] }>();
+    for (const [k, v] of this.contacts()) {
+      if (!v.bday) continue;
+      const e = seen.get(v.name) ?? { name: v.name, bday: v.bday, keys: [] };
+      e.keys.push(k); seen.set(v.name, e);
+    }
+    const chatOf = this.directChatByKey();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const out: { name: string; date: string; inDays: number; age: number | null; chatId: string | null }[] = [];
+    for (const e of seen.values()) {
+      const [y, m, d] = e.bday.split('-').map(Number);
+      let next = new Date(today.getFullYear(), m - 1, d);
+      if (next < today) next = new Date(today.getFullYear() + 1, m - 1, d);
+      const inDays = Math.round((next.getTime() - today.getTime()) / 86400_000);
+      if (inDays > days) continue;
+      out.push({ name: e.name, date: e.bday.slice(5), inDays, age: y > 1900 ? next.getFullYear() - y : null, chatId: e.keys.map((k) => chatOf.get(k)).find(Boolean) ?? null });
+    }
+    return out.sort((a, b) => a.inDays - b.inDays || a.name.localeCompare(b.name));
   }
   /** Nur Einzelchats: Nummer bzw. Adresse des Gegenübers im Adressbuch nachschlagen */
   private contactOf(r: any, info: ContactInfo | null | undefined, peer: { id: string } | null | undefined) {
@@ -217,11 +269,11 @@ export class Store {
   }
   contactCount() { return (this.q('SELECT COUNT(DISTINCT name) AS n FROM contacts').get() as { n: number }).n; }
   /** Adressbuch komplett ersetzen; Bilder mit gleichem Inhalt behalten ihre Datei */
-  replaceContacts(list: { keys: string[]; name: string; photo?: Buffer | null }[], photoHash: (b: Buffer) => string) {
+  replaceContacts(list: { keys: string[]; name: string; photo?: Buffer | null; bday?: string | null }[], photoHash: (b: Buffer) => string) {
     const old = this.q('SELECT DISTINCT photo FROM contacts WHERE photo IS NOT NULL').all() as { photo: string }[];
     const prev = this.getSetting<Record<string, string>>('contactPhotos', {});
     const next: Record<string, string> = {};
-    const ins = this.q('INSERT OR IGNORE INTO contacts(key, name, photo) VALUES(?,?,?)');
+    const ins = this.q('INSERT OR IGNORE INTO contacts(key, name, photo, bday) VALUES(?,?,?,?)');
     this.db.transaction(() => {
       this.q('DELETE FROM contacts').run();
       for (const c of list) {
@@ -231,7 +283,7 @@ export class Store {
           photo = next[h] ?? (prev[h] && this.readFile(prev[h]) ? prev[h] : this.storeFile(c.photo));
           next[h] = photo;
         }
-        for (const k of c.keys) ins.run(k, c.name, photo);
+        for (const k of c.keys) ins.run(k, c.name, photo, c.bday ?? null);
       }
     })();
     const used = new Set(Object.values(next));
@@ -375,7 +427,7 @@ export class Store {
   // ---------- Nachrichten ----------
   private rowToMsg(r: any): Message {
     return {
-      id: r.id, chatId: r.chat_id, remoteId: r.remote_id, senderId: r.sender_id, senderName: r.sender_name,
+      id: r.id, chatId: r.chat_id, remoteId: r.remote_id, senderId: r.sender_id, senderName: (!r.from_me && this.senderContact(r.sender_id)) || r.sender_name,
       fromMe: !!r.from_me, ts: r.ts, text: r.text, replyToRemoteId: r.reply_to, edited: !!r.edited, deleted: !!r.deleted,
       attachments: (JSON.parse(r.attachments) as Attachment[]).map(fixKind), reactions: JSON.parse(r.reactions), status: r.status, transcript: r.transcript, translation: r.translation ?? null,
       translationFrom: r.translation_from ?? null, html: r.html ?? null, summary: r.summary ?? null, expiresAt: r.expires_at ?? null, history: r.history ? JSON.parse(r.history) : [],

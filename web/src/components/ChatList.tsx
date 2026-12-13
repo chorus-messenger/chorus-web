@@ -10,6 +10,7 @@ import { StatusIcon } from './Message';
 import { T } from '../i18n';
 import { useTyping } from '../effects';
 import { Tip } from './Tip';
+import { BirthdayCard, greeting } from './Birthdays';
 import { WhenPicker, whenLabel } from './WhenPicker';
 import { isSnoozed, snoozeChats, unsnoozeChats } from '../snooze';
 import { usePlanned } from '../plannedState';
@@ -265,6 +266,12 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
           </button>
         ))}
       </div>}
+      {!q && !sel && !searchOpen && !filter.archived && !filter.snoozed && <BirthdayCard onCongrats={async (b) => {
+        const c = chats.find((x) => x.id === b.chatId); if (!c) return;
+        const text = greeting(b), ts = Date.now();
+        if (!c.draft?.trim()) { await api.saveDraft(c.id, text, ts).catch(() => {}); onChats([{ ...c, draft: text, draftTs: ts }]); }
+        onOpen(c.id);
+      }} />}
       {!q && !sel && !searchOpen && !sfOn && shown.length > 2 && <Tip id="list-gestures"><b>{T('Tipp:')}</b> {T('Chat nach links wischen = löschen, nach rechts = archivieren, weit nach rechts = gelesen/ungelesen. Lange drücken = mehrere auswählen.')}</Tip>}
       {!online && <div className="banner warn">{T('Keine Verbindung zum Server. Chorus versucht es weiter …')}</div>}
       {problems.map((a) => (

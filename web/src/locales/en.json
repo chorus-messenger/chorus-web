@@ -1340,5 +1340,15 @@
  "Unsichtbar lesen: an": "Read invisibly: on",
  "Privatsphäre": "Privacy",
  "Chorus schickt keine Lesebestätigungen (blaue Haken). Gilt für alle Chats; für einzelne Chats geht es im Chat-Menü. Was du am Handy liest, meldet das Handy weiterhin.": "Chorus sends no read receipts (blue ticks). Applies to all chats; for single chats use the chat menu. What you read on your phone is still reported by the phone.",
- "Der Chat ist wieder oben in der Liste.": "The chat is back on top of the list."
+ "Der Chat ist wieder oben in der Liste.": "The chat is back on top of the list.",
+ "heute": "today",
+ "morgen": "tomorrow",
+ "Alles Gute zum Geburtstag, {0}! 🎉": "Happy birthday, {0}! 🎉",
+ "hat {0} Geburtstag": "has a birthday {0}",
+ "Gratulieren": "Congratulate",
+ "Geburtstage": "Birthdays",
+ "nächste 30 Tage": "next 30 days",
+ "wird {0}": "turns {0}",
+ "Aus deinem Adressbuch": "From your address book",
+ "Signal oder WhatsApp verbinden": "connect Signal or WhatsApp"
 }

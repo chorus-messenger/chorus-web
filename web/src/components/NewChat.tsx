@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLab } from '../labs';
-import { api, serverText, type Account, type Chat } from '../api';
+import { api, serverText, type Account, type AddressEntry, type Chat } from '../api';
 import { NETWORKS } from '../util';
 import { Avatar } from './Rail';
 import { Icon } from './Icon';
@@ -31,11 +31,16 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
   const waSecs = picked.filter((c) => c.network === 'whatsapp').length * 6.5 + picked.filter((c) => c.network !== 'whatsapp').length * 2.5;
   // Kontakte ohne Nachrichten lädt die Chatliste nicht immer mit (Limit), daher zusätzlich auf dem Server suchen
   const [found, setFound] = useState<Chat[]>([]);
+  // Adressbuch (Nextcloud/iCloud): Personen, mit denen es noch keinen Chat gibt, gleich anschreiben
+  const [book, setBook] = useState<AddressEntry[]>([]);
   useEffect(() => {
     const s = q.trim();
-    if (s.length < 2) { setFound([]); return; }
+    if (s.length < 2) { setFound([]); setBook([]); return; }
     let off = false;
-    const t = setTimeout(() => { api.searchChats(s).then((cs) => { if (!off) setFound(cs); }).catch(() => {}); }, 200);
+    const t = setTimeout(() => {
+      api.searchChats(s).then((cs) => { if (!off) setFound(cs); }).catch(() => {});
+      api.addressbook(s).then((r) => { if (!off) setBook(r); }).catch(() => {});
+    }, 200);
     return () => { off = true; clearTimeout(t); };
   }, [q]);
   const phoneAccounts = accounts.filter((a) => (a.network === 'signal' || a.network === 'whatsapp') && a.status.state === 'connected');
@@ -54,9 +59,9 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
   }, [chats, found, q, bulk]);
   const looksLikePhone = /^[+0][\d\s\-/()]{6,}$/.test(q.trim());
 
-  const byPhone = async () => {
+  const byPhone = async (phone = q.trim()) => {
     setBusy(true); setErr('');
-    try { const c = await api.startChat(acc, q.trim()); onOpen(c.id); onClose(); }
+    try { const c = await api.startChat(acc, phone); onFound([c]); onOpen(c.id); onClose(); }
     catch (e: any) { setErr(e.message); }
     finally { setBusy(false); }
   };
@@ -105,7 +110,7 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
                       {phoneAccounts.map((a) => <option key={a.id} value={a.id}>{NETWORKS[a.network].name}{a.label !== NETWORKS[a.network].name ? ` (${a.label})` : ''}</option>)}
                     </select>
                   ) : <span className="pill on">{NETWORKS[phoneAccounts[0].network].name}</span>}
-                  <button className="btn primary" disabled={busy} onClick={byPhone}>{busy ? <span className="spinner" /> : T('Chat öffnen')}</button>
+                  <button className="btn primary" disabled={busy} onClick={() => byPhone()}>{busy ? <span className="spinner" /> : T('Chat öffnen')}</button>
                 </div>
               </>) : <span className="muted">{T('Über die Nummer geht es bei Signal und WhatsApp. Verbinde zuerst einen der beiden.')}</span>}
               {err && <div className="error">{err}</div>}
@@ -124,7 +129,30 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
                 </button>
               </li>
             ))}
-            {!list.length && !looksLikePhone && <li className="list-empty">{T('Nichts gefunden. Du kannst auch eine Telefonnummer eingeben.')}</li>}
+            {!bulk && (() => {
+              const shownIds = new Set(list.map((c) => c.id));
+              const extra = book.filter((b) => !b.chatId || !shownIds.has(b.chatId));
+              if (!extra.length) return null;
+              return <>
+                <li className="results-head-li"><h4 className="results-head">{T('Aus deinem Adressbuch')}</h4></li>
+                {extra.map((b) => {
+                  const phone = b.keys.find((k) => /^\d+$/.test(k));
+                  const can = !!b.chatId || (!!phone && phoneAccounts.length > 0);
+                  return (
+                    <li key={b.name}>
+                      <button className="chat-item" disabled={!can || busy} onClick={() => { if (b.chatId) { onOpen(b.chatId); onClose(); } else if (phone) void byPhone('+' + phone); }}>
+                        <Avatar name={b.name} />
+                        <span className="chat-main">
+                          <span className="chat-top"><span className="chat-title">{b.name}</span></span>
+                          <span className="chat-bottom"><span className="chat-preview">{phone ? `+${phone}` : b.keys[0]}{!can ? ` · ${T('Signal oder WhatsApp verbinden')}` : phoneAccounts.length && !b.chatId ? ` · ${NETWORKS[phoneAccounts.find((a) => a.id === acc)?.network ?? phoneAccounts[0].network].name}` : ''}</span></span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </>;
+            })()}
+            {!list.length && !looksLikePhone && !book.length && <li className="list-empty">{T('Nichts gefunden. Du kannst auch eine Telefonnummer eingeben.')}</li>}
           </ul>
         </div>
       </div>
