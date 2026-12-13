@@ -60,23 +60,6 @@ export function duration(sec?: number): string {
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
-export const EMOJI_GROUPS: [string, string][] = [
-  ['Smileys', '😀😃😄😁😆😅🤣😂🙂🙃😉😊😇🥰😍🤩😘😗😚😙😋😛😜🤪😝🤑🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬😮‍💨🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳🥸😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈👿💀💩🤡👻👽🤖'],
-  [T('Gesten'), '👋🤚🖐✋🖖👌🤌🤏✌🤞🤟🤘🤙👈👉👆👇☝👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏✍💪🦾🧠👀👁👅👄'],
-  [T('Herzen'), '❤️🧡💛💚💙💜🖤🤍🤎💔❣💕💞💓💗💖💘💝💟'],
-  [T('Natur'), '🐶🐱🐭🐹🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🐦🦆🦅🦉🐴🦄🐝🦋🐌🐞🐢🐍🐙🐠🐬🐳🌵🌲🌳🌴🌱🌿🍀🍁🍂🌷🌹🌺🌸🌼🌻🌞🌝🌚⭐🌟✨⚡🔥🌈☀️⛅☁️🌧⛄❄️💧🌊'],
-  [T('Essen'), '🍏🍎🍐🍊🍋🍌🍉🍇🍓🫐🍒🍑🥭🍍🥥🥝🍅🥑🥦🥕🌽🥔🥐🍞🥨🧀🥚🍳🥓🍔🍟🍕🌭🥪🌮🌯🥗🍝🍜🍣🍤🍦🍩🍪🎂🍰🧁🍫🍬🍭☕🍵🍺🍻🥂🍷🥃🍸🍹🧃'],
-  [T('Aktivität'), '⚽🏀🏈⚾🎾🏐🏉🎱🏓🏸🥅⛳🏹🎣🥊🎽🛹⛸🎿🏂🏋🤸🚴🏊🧘🎯🎮🎲🧩🎨🎬🎤🎧🎼🎹🥁🎷🎺🎸🎉🎊🎁🏆🥇'],
-  [T('Dinge'), '📱💻⌨🖥🖨🖱💾📷📸📹🎥📞☎📺📻⏰⌛💡🔦🕯💸💵💶💳💎🔧🔨🛠🔑🗝🚪🛏🛋🚿🛁🧸🎈📦📫✉📝📌📎✂🗓📅📈📉📊🔒🔓🚗🚕🚌🚲✈🚀⛵🏠🏡🏢🏥🏖⛰'],
-  [T('Symbole'), '✅☑✔❌❎➕➖➗❓❔❗❕‼⁉💯🔴🟠🟡🟢🔵🟣⚫⚪🟥🟩🟦⬆⬇⬅➡↩↪🔁🔄🆗🆕🆒🆓ℹ🚫⛔⚠🔞♻💤'],
-];
-
-export function splitEmoji(s: string): string[] {
-  // Intl.Segmenter trennt korrekt nach Graphem (inkl. zusammengesetzter Emojis)
-  const seg = new Intl.Segmenter('de', { granularity: 'grapheme' });
-  return [...seg.segment(s)].map((x) => x.segment);
-}
-
 export function isOnlyEmoji(text: string): boolean {
   const t = text.trim();
   if (!t || t.length > 16) return false;
