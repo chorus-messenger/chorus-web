@@ -12,26 +12,27 @@ import { ProfilesSection } from './Profiles';
 import { MyProfile } from './MyProfile';
 import { BackupSection } from './Backup';
 import { ConnectionsList, ConnectionPage, CONN_TITLES, type ConnKind } from './Connections';
-import { useStorage } from '../storageState';
 import { BubbleSection } from './BubbleSettings';
 import { AdminSection } from './AdminSection';
-import { StatsPage } from './Stats';
 import { PushSection } from './PushSection';
 import { WatchSection } from './WatchSettings';
 import { Avatar } from './Rail';
 import { loadAccent } from '../bubbles';
 import { useExit } from '../useExit';
 import { T, LANGS, lang, langChoice, locale, setLangChoice } from '../i18n';
+import { GifSetup } from './GifPicker';
+import { LABS, labOn, setLab, type Lab } from '../labs';
+import type { GifSettings } from '../api';
 
 const STATE_TEXT: Record<Account['status']['state'], string> = {
   connected: T('Verbunden'), connecting: T('Verbinde …'), disconnected: T('Getrennt'), need_input: T('Anmeldung offen'), qr: T('QR-Code scannen'), error: T('Fehler'),
 };
 
-type Page = 'me' | 'stats' | 'accounts' | 'lang' | 'ai' | 'push' | 'watch' | 'look' | 'backup' | 'storage' | 'security' | 'profiles' | 'server' | 'about' | `acc:${string}` | `conn:${ConnKind}`;
+type Page = 'me' | 'konten' | 'lang' | 'ai' | 'push' | 'watch' | 'look' | 'gif' | 'security' | 'labs' | 'profiles' | 'server' | 'about' | `acc:${string}` | `conn:${ConnKind}`;
 
 const TITLES: Record<string, string> = {
-  me: T('Mein Profil'), stats: T('Statistik'), accounts: T('Messenger'), lang: T('Sprache'), ai: T('KI-Assistent'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Aussehen'), backup: T('Sicherung'), storage: T('Verbindungen'),
-  security: T('Sicherheit'), profiles: T('Profile'), server: T('Server'), about: T('Über Chorus'),
+  me: T('Mein Profil'), konten: T('Konten & Dienste'), lang: T('Sprache'), ai: T('KI-Assistent'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Aussehen'), gif: T('GIFs'),
+  security: T('Sicherheit & Daten'), labs: T('Labor'), profiles: T('Profile'), server: T('Server'), about: T('Über Chorus'),
 };
 
 /** Farbiges, abgerundetes Quadrat wie in den iOS-Einstellungen */
@@ -54,27 +55,28 @@ function Row({ tile, title, sub, value, onClick, chevron = true, danger }: {
   );
 }
 
-export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfileChanged, onReload, onOpenChat }: {
-  server: ServerState; accounts: Account[]; onOpenChat: (id: string) => void; onClose: () => void; onAdd: () => void; onLocked: () => void; onProfileChanged: () => void; onReload: () => Promise<void>;
+export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfileChanged, onReload, onOpenChat, initial }: {
+  initial?: string | null; server: ServerState; accounts: Account[]; onOpenChat: (id: string) => void; onClose: () => void; onAdd: () => void; onLocked: () => void; onProfileChanged: () => void; onReload: () => Promise<void>;
 }) {
   const me = server.profile!;
   const [comfort, setComfort] = useState(me.comfort);
   const pid = me.id;
-  const st = useStorage();
-  const storeVal = [st?.nextcloud.enabled && 'Nextcloud', st?.immich.enabled && 'Immich'].filter(Boolean).join(', ');
   const [pw, setPw] = useState({ old: '', a: '', b: '', msg: '' });
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage] = useState<Page | null>((initial as Page) ?? null);
   const [sync, setSync] = useState<'idle' | 'busy' | 'fail'>('idle');
   const [lastSync, setLastSync] = useState(() => Number(localStorage.getItem('inbox:lastSync')) || 0);
   const runSync = async () => {
     if (sync === 'busy') return; setSync('busy');
     try { await onReload(); const t = Date.now(); localStorage.setItem('inbox:lastSync', String(t)); setLastSync(t); setSync('idle'); } catch { setSync('fail'); }
   };
-  const [last, setLast] = useState<Page | null>(null);
+  const [last, setLast] = useState<Page | null>((initial as Page) ?? null);
   const anim = useExit(!!page, 320);
   const shown = page ?? last;
-  const go = (p: Page) => { setLast(p); setPage(p); };
-  const back = () => { if (shown?.startsWith('acc:')) go('accounts'); else if (shown?.startsWith('conn:')) go('storage'); else setPage(null); };
+  // Unterseiten als Stapel: „Zurück“ führt immer dorthin, woher man kam (z. B. Konten & Dienste → Nextcloud → zurück)
+  const stack = useRef<Page[]>([]);
+  const go = (p: Page) => { if (page) stack.current.push(page); setLast(p); setPage(p); scrollTop(); };
+  const back = () => { const prev = stack.current.pop(); if (prev) { setLast(prev); setPage(prev); scrollTop(); } else setPage(null); };
+  const scrollTop = () => requestAnimationFrame(() => pageRef.current?.querySelector('.ios-scroll')?.scrollTo(0, 0));
 
   // Vom linken Rand nach rechts wischen = zurück (wie unter iOS)
   const pageRef = useRef<HTMLDivElement>(null);
@@ -140,15 +142,25 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
           <p className="ios-foot">{T('Automatisch: Deutsch auf deutschen Geräten, sonst Englisch.')}</p>
         </>
       );
-      case 'accounts': return <AccountsPage accounts={accounts} sync={sync} lastSync={lastSync} onSync={() => void runSync()} onOpen={(id) => go(`acc:${id}`)} onAdd={onAdd} />;
+      case 'konten': return (<>
+        <AccountsPage accounts={accounts} sync={sync} lastSync={lastSync} onSync={() => void runSync()} onOpen={(id) => go(`acc:${id}`)} onAdd={onAdd} />
+        <p className="ios-caption">{T('Dienste')}</p>
+        <ConnectionsList onOpen={(k) => go(`conn:${k}`)} />
+        <p className="ios-caption">{T('Weitere Zugänge')}</p>
+        <div className="ios-card">
+          <Row tile={<Tile color="#af52de" icon="sparkle" />} title={T('KI-Anbieter')} sub={T('Claude, OpenAI, eigener Dienst, ElevenLabs')} onClick={() => go('ai')} />
+          <Row tile={<Tile color="#111827" letter="GIF" />} title={T('GIFs')} sub={T('GIPHY oder KLIPY')} onClick={() => go('gif')} />
+          <Row tile={<Tile color="#1c1c1e" icon="timer" />} title={T('Garmin-Uhr')} sub={T('Chats lesen und antworten')} onClick={() => go('watch')} />
+        </div>
+        <p className="ios-foot">{T('Alle Zugangsdaten liegen verschlüsselt in deinem Tresor auf deinem Server.')}</p>
+      </>);
+      case 'gif': return <GifPage />;
+      case 'labs': return <LabsPage />;
       case 'me': return <div className="ios-card pad"><MyProfile server={server} onChanged={onProfileChanged} /></div>;
       case 'ai': return <AiSettingsSection />;
-      case 'stats': return <StatsPage name={me.name} onOpenChat={onOpenChat} />;
       case 'push': return <div className="ios-card pad"><PushSection /></div>;
       case 'watch': return <WatchSection />;
       case 'look': return <BubbleSection nets={[...new Set(accounts.map((a) => a.network))]} />;
-      case 'backup': return <div className="ios-card pad"><BackupSection /></div>;
-      case 'storage': return <ConnectionsList onOpen={(k) => go(`conn:${k}`)} />;
       case 'profiles': return <div className="ios-card pad"><ProfilesSection key={`${me.name}:${me.avatar}`} server={server} onRenamed={onProfileChanged} /></div>;
       case 'server': return <div className="ios-card pad"><AdminSection /></div>;
       case 'about': return (
@@ -173,6 +185,8 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
               <span><b>{T('Komfort-Modus')}</b><small>{T('Nach einem Neustart des Servers sofort wieder Nachrichten empfangen, ohne die App zu öffnen. Dafür liegt ein Schlüssel auf dem Server. Aus = mehr Sicherheit (Tresor-Modus).')}</small></span>
             </label>
           </div>
+          <p className="ios-caption">{T('Sicherung')}</p>
+          <div className="ios-card pad"><BackupSection /></div>
           <p className="ios-caption">{T('Passwort ändern')}</p>
           <form className="ios-card pad stack" onSubmit={changePw}>
             <input className="input" type="password" placeholder={T('Aktuelles Passwort')} value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} autoComplete="current-password" />
@@ -208,30 +222,25 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
             </div>
 
             <div className="ios-card">
-              <Row tile={<Tile color="#34c759" icon="chat" />} title={T('Messenger')}
-                sub={accounts.length ? [...new Set(accounts.map((a) => NETWORKS[a.network].name))].join(', ') : T('Noch keiner verbunden')}
-                value={accounts.length ? <AccountsBadge accounts={accounts} /> : undefined} onClick={() => go('accounts')} />
+              <Row tile={<Tile color="#34c759" icon="key" />} title={T('Konten & Dienste')}
+                sub={T('Messenger, Nextcloud, KI und mehr')}
+                value={accounts.length ? <AccountsBadge accounts={accounts} /> : undefined} onClick={() => go('konten')} />
             </div>
 
             <div className="ios-card">
-              <Row tile={<Tile color="#af52de" icon="sparkle" />} title={T('KI-Assistent')} onClick={() => go('ai')} />
-              <Row tile={<Tile color="#ff3b30" icon="bell" />} title={T('Benachrichtigungen')} value={pushOn ? T('Push an') : undefined} onClick={() => go('push')} />
-              <Row tile={<Tile color="#1c1c1e" icon="timer" />} title={T('Garmin-Uhr')} sub={T('Chats lesen und antworten')} onClick={() => go('watch')} />
-              <Row tile={<Tile color="#5856d6" icon="globe" />} title={T('Sprache')} value={LANGS.find((l) => l.id === lang)?.name} onClick={() => go('lang')} />
               <Row tile={<Tile color="#007aff" icon="palette" />} title={T('Aussehen')} value={bubbleMode} onClick={() => go('look')} />
+              <Row tile={<Tile color="#5856d6" icon="globe" />} title={T('Sprache')} value={LANGS.find((l) => l.id === lang)?.name} onClick={() => go('lang')} />
+              <Row tile={<Tile color="#ff3b30" icon="bell" />} title={T('Benachrichtigungen')} value={pushOn ? T('Push an') : undefined} onClick={() => go('push')} />
+              <Row tile={<Tile color="#af52de" icon="sparkle" />} title={T('KI-Assistent')} onClick={() => go('ai')} />
             </div>
 
             <div className="ios-card">
-              <Row tile={<Tile color="#ff2d55" icon="chart" />} title={T('Statistik')} sub={T('Mit wem du schreibst, Jahresrückblick')} onClick={() => go('stats')} />
+              <Row tile={<Tile color="#8e8e93" icon="shield" />} title={T('Sicherheit & Daten')} sub={T('Zwei-Faktor, Passwort, Sicherung')} value={me.totp ? T('2FA an') : T('2FA aus')} onClick={() => go('security')} />
             </div>
 
             <div className="ios-card">
-              <Row tile={<Tile color="#30b0c7" icon="cloud" />} title={T('Sicherung')} onClick={() => go('backup')} />
-              <Row tile={<Tile color="#0082c9" icon="link" />} title={T('Verbindungen')} sub={T('Nextcloud, Immich, Bring!')} value={storeVal || undefined} onClick={() => go('storage')} />
-            </div>
-
-            <div className="ios-card">
-              <Row tile={<Tile color="#8e8e93" icon="shield" />} title={T('Sicherheit')} value={me.totp ? T('2FA an') : T('2FA aus')} onClick={() => go('security')} />
+              <Row tile={<Tile color="#ff9500" icon="sparkle" />} title={T('Labor')} sub={T('Funktionen ein- und ausblenden')} onClick={() => go('labs')} />
+              <Row tile={<Tile color="#636366" icon="info" />} title={T('Über Chorus')} value={server.version} onClick={() => go('about')} />
             </div>
 
             {me.admin && <>
@@ -243,10 +252,6 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
             </>}
 
             <div className="ios-card">
-              <Row tile={<Tile color="#636366" icon="info" />} title={T('Über Chorus')} value={server.version} onClick={() => go('about')} />
-            </div>
-
-            <div className="ios-card">
               <button className="ios-row center danger" onClick={logout}><span className="ios-row-main"><span className="ios-title">{T('Auf diesem Gerät abmelden')}</span></span></button>
             </div>
           </div>
@@ -256,7 +261,7 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
           <div ref={pageRef} className={`ios-layer ios-page${anim.closing ? ' out' : ''}`}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
             <header className="ios-head">
-              <button className="ios-back" onClick={back}><Icon name="back" size={22} /><span>{shown?.startsWith('acc:') ? T('Messenger') : T('Zurück')}</span></button>
+              <button className="ios-back" onClick={back}><Icon name="back" size={22} /><span>{T('Zurück')}</span></button>
               <h2>{title}</h2>
               <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
             </header>
@@ -424,4 +429,35 @@ function EmailSettings({ id }: { id: string }) {
       <button className="btn primary wide" disabled={busy} onClick={save}>{busy ? T('Speichere …') : T('Speichern')}</button>
     </div>
   );
+}
+
+/** GIF-Schlüssel (vorher nur über das Zahnrad im GIF-Fenster erreichbar) */
+function GifPage() {
+  const [cfg, setCfg] = useState<GifSettings | null>(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { api.gifSettings().then(setCfg).catch((e) => setMsg(e.message)); }, []);
+  if (!cfg) return <div className="ios-card pad"><small className="muted">{msg || T('Lade …')}</small></div>;
+  return (<>
+    {cfg.enabled && <div className="ios-card pad"><span className="key-ok"><Icon name="check" size={16} />{T('GIF-Suche ist eingerichtet ({0})', cfg.provider === 'klipy' ? 'KLIPY' : 'GIPHY')}</span></div>}
+    <div className="ios-card pad"><GifSetup cfg={cfg} onSaved={(c) => { setCfg(c); setMsg(T('Gespeichert.')); }} /></div>
+    {msg && <p className="ios-foot">{msg}</p>}
+  </>);
+}
+
+/** Labor: selten gebrauchte Funktionen ausblenden (nichts wird gelöscht) */
+function LabsPage() {
+  const [, tick] = useState(0);
+  return (<>
+    <div className="ios-card">
+      {LABS.map((l) => (
+        <label key={l.id} className="ios-row toggle-row">
+          <span className="ios-row-main">
+            <span className="ios-row-text"><span className="ios-title">{l.title}</span><small>{l.hint}</small></span>
+            <input type="checkbox" className="switch" checked={labOn(l.id as Lab)} onChange={(e) => { setLab(l.id as Lab, e.target.checked); tick((n) => n + 1); }} />
+          </span>
+        </label>
+      ))}
+    </div>
+    <p className="ios-foot">{T('Ausgeschaltet verschwindet die Funktion nur aus Menüs und Knöpfen. Einstellungen und Daten bleiben erhalten, Einschalten bringt alles zurück.')}</p>
+  </>);
 }

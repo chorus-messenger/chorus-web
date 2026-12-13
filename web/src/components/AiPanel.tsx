@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLab } from '../labs';
 import { api, type Autopilot, type Chat, type Message } from '../api';
 import { audioSession } from '../player';
 import { useAi } from '../aiState';
@@ -17,6 +18,7 @@ export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
   chat: Chat; replyTo: Message | null; onClose: () => void; onUse: (text: string) => void; onError: (t: string) => void;
 }) {
   const ai = useAi();
+  const autobotOn = useLab('autobot');
   const [tab, setTabState] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) as Tab) || 'write');
   const setTab = (t: Tab) => { setTabState(t); localStorage.setItem(TAB_KEY, t); };
   const [busy, setBusy] = useState<Busy>('');
@@ -24,7 +26,7 @@ export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
     setBusy(what);
     try { await fn(); } catch (e: any) { onError(e.message ?? T('Fehler')); } finally { setBusy(''); }
   };
-  const openSettings = () => window.dispatchEvent(new Event('inbox:open-settings'));
+  const openSettings = () => window.dispatchEvent(new CustomEvent('inbox:open-settings', { detail: 'ai' }));
 
   if (ai && !ai.features.text) {
     return (
@@ -39,20 +41,22 @@ export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
   }
 
   const autoOn = !!chat.autopilot?.on;
+  const voiceLab = useLab('voiceClone');
+  const shownTab = tab === 'auto' && !autobotOn && !autoOn ? 'write' : tab;
   return (
     <div className="ai-panel">
       <div className="ai-head">
         <div className="ai-tabs" role="tablist">
-          <button role="tab" className={tab === 'write' ? 'on' : ''} onClick={() => setTab('write')}>{T('Schreiben')}</button>
-          <button role="tab" className={tab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>{T('Überblick')}</button>
-          <button role="tab" className={tab === 'auto' ? 'on' : ''} onClick={() => setTab('auto')}>{T('Autobot')}{autoOn && <span className="ai-dot" />}</button>
+          <button role="tab" className={shownTab === 'write' ? 'on' : ''} onClick={() => setTab('write')}>{T('Schreiben')}</button>
+          <button role="tab" className={shownTab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>{T('Überblick')}</button>
+          {(autobotOn || autoOn) && <button role="tab" className={shownTab === 'auto' ? 'on' : ''} onClick={() => setTab('auto')}>{T('Autobot')}{autoOn && <span className="ai-dot" />}</button>}
         </div>
         <CloseBtn onClose={onClose} />
       </div>
       {!ai ? <p className="muted">{T('Lade …')}</p>
-        : tab === 'write' ? <WriteTab chat={chat} replyTo={replyTo} busy={busy} run={run} voiceOk={ai.features.voice} dictateOk={ai.features.transcribe} openSettings={openSettings} onError={onError} onDone={onClose} />
-        : !chat.aiEnabled ? <OptIn chat={chat} busy={busy} run={run} what={tab === 'auto' ? T('Der Autobot') : T('Zusammenfassen und Vorschläge')} />
-        : tab === 'overview' ? <OverviewTab chat={chat} busy={busy} run={run} onUse={onUse} />
+        : shownTab === 'write' ? <WriteTab chat={chat} replyTo={replyTo} busy={busy} run={run} voiceOk={ai.features.voice && voiceLab} dictateOk={ai.features.transcribe} openSettings={openSettings} onError={onError} onDone={onClose} />
+        : !chat.aiEnabled ? <OptIn chat={chat} busy={busy} run={run} what={shownTab === 'auto' ? T('Der Autobot') : T('Zusammenfassen und Vorschläge')} />
+        : shownTab === 'overview' ? <OverviewTab chat={chat} busy={busy} run={run} onUse={onUse} />
         : <AutoTab chat={chat} onError={onError} />}
       {ai && chat.aiEnabled && (
         <div className="ai-revoke">

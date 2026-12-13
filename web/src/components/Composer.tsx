@@ -1,4 +1,5 @@
 import { haptic } from '../haptics';
+import { useLab } from '../labs';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api, ApiError, type Chat, type Message } from '../api';
@@ -56,6 +57,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
   const trUnknown = !!(tr?.on && tr.out !== false && !tr.lang);
   const [noTr, setNoTr] = useState(false);
   const [gifPick, setGifPick] = useState(false);
+  const gifsLab = useLab('gifs'), pollsLab = useLab('polls'), voiceLab = useLab('voiceClone');
   const [pollOpen, setPollOpen] = useState(false);
   const [when, setWhen] = useState(false);
   // Entwurf: lokal sofort, auf dem Server kurz verzögert (geräteübergreifend). Der neuere Stand gewinnt.
@@ -391,8 +393,8 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
           {!editing && storage?.immich.enabled && <button onClick={() => { setAttMenu(false); setImPick(true); }}><Icon name="photos" size={18} />{T('Aus Immich')}</button>}
           {!editing && storage?.nextcloud.enabled && <button onClick={() => { setAttMenu(false); setNcPick(true); }}><Icon name="folder" size={18} />{T('Aus Nextcloud')}</button>}
           <button onClick={() => { setAttMenu(false); setEmoji(true); }}><Icon name="smile" size={18} />Emoji</button>
-          {!editing && <button onClick={() => { setAttMenu(false); setEmoji(false); setGifPick(true); }}><span className="gif-badge menu-gif">GIF</span>{T('GIF senden')}</button>}
-          {!editing && canPoll(chat) && <button onClick={() => { setAttMenu(false); setPollOpen(true); }}><Icon name="poll" size={18} />{T('Umfrage')}</button>}
+          {!editing && gifsLab && <button onClick={() => { setAttMenu(false); setEmoji(false); setGifPick(true); }}><span className="gif-badge menu-gif">GIF</span>{T('GIF senden')}</button>}
+          {!editing && pollsLab && canPoll(chat) && <button onClick={() => { setAttMenu(false); setPollOpen(true); }}><Icon name="poll" size={18} />{T('Umfrage')}</button>}
         </div>
       </>}
       {gifPick && toBody(<GifPicker onClose={() => setGifPick(false)} onPick={(g) => {
@@ -417,7 +419,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onBlur={() => setCaret(null)}
             onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); setFiles((f) => [...f, ...fs]); } }} />
           <input ref={fileIn} type="file" multiple hidden onChange={(e) => { const add = [...(e.target.files ?? [])]; setFiles((f) => [...f, ...add]); e.target.value = ""; }} />
-          {ai?.features.voice && !editing && !files.length && text.trim() && (
+          {ai?.features.voice && voiceLab && !editing && !files.length && text.trim() && (
             <button className="icon-btn tool speak-btn" onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={sendAsVoice} disabled={speaking} title={T('Als Sprachnachricht in deiner Stimme senden')} aria-label={T('Als Sprachnachricht senden')}>
               {speaking ? <span className="spinner" /> : <Icon name="speak" />}
             </button>

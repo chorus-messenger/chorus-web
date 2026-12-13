@@ -10,8 +10,8 @@ import { StatusIcon } from './Message';
 import { T } from '../i18n';
 import { useTyping } from '../effects';
 
-export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onGallery }: {
-  onOpenMessage: (m: Message) => void; onGallery: () => void;
+export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine }: {
+  onOpenMessage: (m: Message) => void; onMine: () => void;
   chats: Chat[]; accounts: Account[]; filter: Filter; setFilter: (f: Filter) => void; active: string | null;
   onOpen: (id: string) => void; onAdd: () => void; onSettings: () => void; onNew: () => void; online: boolean; problems: Account[];
   onFixAccount: () => void; previewOf: (m: Message) => string; onChats: (cs: Chat[]) => void; onRemove: (ids: string[]) => void;
@@ -209,7 +209,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
             <><button className="icon-btn" onClick={() => setFilter({ ...filter, archived: false })} aria-label={T('Zurück')}><Icon name="back" /></button><h1>{T('Archiv')}</h1></>
           ) : <h1>{T('Chats')}</h1>}
           {!(sender && !q) && <div className="row">
-            <button className="icon-btn" onClick={onGallery} title={T('Medien, Dateien, Links und Gemerktes')} aria-label={T('Galerie')}><Icon name="gallery" /></button>
+            <button className="icon-btn" onClick={onMine} title={T('Meins: Gemerktes, Erinnerungen, Geplantes, Notizen, Medien')} aria-label={T('Meins')}><Icon name="star" /></button>
             <button className={`icon-btn ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label="Filter" aria-pressed={showFilters}><Icon name="filter" /></button>
             <button className="icon-btn" onClick={() => setSel(new Set())} title={T('Auswählen')} aria-label={T('Auswählen')}><Icon name="select" /></button>
             {!filter.archived && archivedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, archived: true })} title={T('Archiv ({0})', archivedCount)} aria-label={T('Archiv')}><Icon name="archive" /></button>}

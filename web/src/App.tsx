@@ -4,7 +4,8 @@ import { flushSync } from 'react-dom';
 import { syncPush } from './push';
 import { setPlanned, usePlanned } from './plannedState';
 import { Gallery } from './components/Gallery';
-import { api, connectEvents, type Account, type Chat, type HubEvent, type Message, type Network, type ServerState } from './api';
+import { MineSheet } from './components/MineSheet';
+import { api, connectEvents, type Account, type Chat, type HubEvent, type MediaKind, type Message, type Network, type ServerState } from './api';
 import { keyStore, lastProfile } from './keys';
 import { Lock } from './components/Lock';
 import { ChatList } from './components/ChatList';
@@ -124,6 +125,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   });
   const setFilter = useCallback((f: Filter) => { setFilterRaw(f); localStorage.setItem('inbox:filter', JSON.stringify({ nets: f.nets, unread: f.unread })); }, []);
   const [panel, setPanel] = useState<Panel>(null);
+  const [settingsAt, setSettingsAt] = useState<string | null>(null);
   const [, setPrefsGen] = useState(0);
   useEffect(() => { const h = () => setPrefsGen((n) => n + 1); window.addEventListener('chorus:prefs', h); return () => window.removeEventListener('chorus:prefs', h); }, []);
   const [online, setOnline] = useState(true);
@@ -271,7 +273,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   }, []);
 
   useEffect(() => {
-    const open = () => setPanel('settings');
+    const open = (e: Event) => { setSettingsAt((e as CustomEvent).detail ?? null); setPanel('settings'); };
     window.addEventListener('inbox:open-settings', open);
     return () => window.removeEventListener('inbox:open-settings', open);
   }, []);
@@ -347,7 +349,8 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
 
   // Zu einer bestimmten Nachricht springen (Suche, Galerie, Erinnerung): Chat öffnen und bis dorthin nachladen
   const [focus, setFocus] = useState<{ id: string; remoteId: string; n: number } | null>(null);
-  const [gallery, setGallery] = useState<{ ids?: string[]; title: string } | null>(null);
+  const [gallery, setGallery] = useState<{ ids?: string[]; title: string; tab?: MediaKind } | null>(null);
+  const [mine, setMine] = useState(false);
   const openAt = useCallback(async (m: Pick<Message, 'id' | 'chatId' | 'ts' | 'remoteId'>) => {
     const rep = chats.get(m.chatId);
     const target = rep?.link ? [...chats.values()].filter((x) => x.link === rep.link).sort((a, b) => b.lastTs - a.lastTs)[0]?.id ?? m.chatId : m.chatId;
@@ -489,13 +492,13 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   return (
     <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}`}>
       <PlayerBar chatTitle={(id) => chats.get(id)?.title ?? ''} onOpen={openChat} />
-      <Rail filter={filter} setFilter={setFilter} accounts={nets} chats={sortedChats} onSettings={() => setPanel('settings')} />
+      <Rail filter={filter} setFilter={setFilter} accounts={nets} chats={sortedChats} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} />
       <ChatList
         chats={sortedChats} accounts={nets} filter={filter} setFilter={setFilter} active={active} onOpen={openChat}
-        onAdd={() => setPanel('add')} onSettings={() => setPanel('settings')} onNew={() => setPanel('new')} online={online} problems={problems}
-        onFixAccount={() => setPanel('settings')} previewOf={previewOf}
+        onAdd={() => setPanel('add')} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} onNew={() => setPanel('new')} online={online} problems={problems}
+        onFixAccount={() => { setSettingsAt('konten'); setPanel('settings'); }} previewOf={previewOf}
         onChats={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) n.set(c.id, c); return n; })} onRemove={removeChats}
-        onOpenMessage={openAt} onGallery={() => setGallery({ title: T('Medien, Dateien & Links') })}
+        onOpenMessage={openAt} onMine={() => setMine(true)}
       />
       <main className="pane-chat">
         {chat ? (
@@ -527,8 +530,16 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
           <span className="iab-text"><b>{banner.chat.alias || banner.chat.title}</b><span>{banner.text}</span></span>
         </button>
       )}
-      {gallery && <Gallery chatIds={gallery.ids} title={gallery.title} chats={chats} onClose={() => setGallery(null)} onOpen={(m) => void openAt(m)} />}
-      {panel === 'settings' && <Settings server={server} accounts={nets} onOpenChat={(id) => { setPanel(null); openChat(id); }} onClose={() => setPanel(null)} onAdd={() => setPanel('add')} onLocked={onLocked} onProfileChanged={onRefresh} onReload={reload} />}
+      {mine && <MineSheet chats={chats} name={server.profile?.name ?? ''} onClose={() => setMine(false)}
+        onGallery={(tab) => setGallery({ title: tab === 'starred' ? T('Gemerkt') : T('Medien, Dateien & Links'), tab })}
+        onOpenChat={(id) => { setMine(false); openChat(id); }}
+        onOpenPlanned={(p) => {
+          setMine(false);
+          const m = p.messageId ? [...messages.values()].flat().find((x) => x.id === p.messageId) : null;
+          if (m) void openAt(m); else openChat(p.chatId);
+        }} />}
+      {gallery && <Gallery key={gallery.tab ?? 'media'} tab={gallery.tab} chatIds={gallery.ids} title={gallery.title} chats={chats} onClose={() => setGallery(null)} onOpen={(m) => void openAt(m)} />}
+      {panel === 'settings' && <Settings initial={settingsAt} server={server} accounts={nets} onOpenChat={(id) => { setPanel(null); openChat(id); }} onClose={() => setPanel(null)} onAdd={() => setPanel('add')} onLocked={onLocked} onProfileChanged={onRefresh} onReload={reload} />}
     </div>
   );
 }
