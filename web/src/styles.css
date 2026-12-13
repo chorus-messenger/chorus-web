@@ -195,6 +195,10 @@ input, textarea { font: inherit; color: inherit; }
 .msg.sw-armed .sw-hint.reply { background: var(--accent); color: var(--accent-ink); }
 .sw-hint.info { right: -68px; width: 62px; justify-content: flex-start; white-space: nowrap; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .day + .msg.first { margin-top: 0; }
+/* Trennlinie vor der ersten ungelesenen Nachricht */
+.new-sep { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; color: var(--accent, var(--ink-2)); font-size: 12px; font-weight: 600; }
+.new-sep::before, .new-sep::after { content: ''; flex: 1; height: 1px; background: currentColor; opacity: .35; }
+.new-sep + .msg.first { margin-top: 0; }
 .msg:has(> .reactions) { margin-bottom: 4px; }
 /* Gruppen: Profilbild links neben der ersten Nachricht einer Folge, die weiteren Blasen bleiben eingerückt */
 .msg.with-av { padding-left: 42px; max-width: min(calc(72% + 42px), 602px); }

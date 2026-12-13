@@ -114,6 +114,26 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
     const n = linked.reduce((k, c) => k + (c.unread || 0), 0);
     return n >= CATCHUP_MIN ? { n } : null;
   });
+  // Beim Öffnen mit Ungelesenen: an die erste neue Nachricht springen (Trennlinie „Neue Nachrichten“) statt ganz nach unten
+  const unreadAtOpen = useRef(linked.reduce((k, c) => k + (c.unread || 0), 0));
+  const firstNew = useRef<string | null | undefined>(undefined);
+  if (firstNew.current === undefined && messages?.length) {
+    const n = focus ? 0 : unreadAtOpen.current;
+    const ins = n > 0 ? messages.filter((m) => !m.fromMe) : [];
+    firstNew.current = ins.length ? ins[Math.max(0, ins.length - n)].id : null;
+  }
+  const newSep = useRef<HTMLDivElement>(null);
+  const anchorNew = useRef(false); // bis zur ersten Berührung an der Trennlinie halten (Bilder darüber laden nach)
+  const toNewSep = () => {
+    const el = scroller.current, sep = newSep.current;
+    if (!el || !sep) return false;
+    const topH = parseFloat(getComputedStyle(el).getPropertyValue('--top-h')) || 0;
+    el.scrollTop += sep.getBoundingClientRect().top - el.getBoundingClientRect().top - topH - 8;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    bottomRef.current = bottom;
+    setAtBottom(bottom);
+    return true;
+  };
   const prevLen = useRef(0);
   const prevFirst = useRef<string | null>(null);
   const prevHeight = useRef(0);
@@ -163,6 +183,8 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
     const first = messages[0]?.id ?? null;
     if (prevLen.current && messages.length > prevLen.current && (first !== prevFirst.current || messages.at(-1)?.id === prevLast.current)) {
       el.scrollTop = el.scrollHeight - prevHeight.current + el.scrollTop; // älteres oben eingefügt (bei verknüpften Chats auch mittendrin)
+    } else if (prevLen.current === 0 && firstNew.current && toNewSep()) {
+      anchorNew.current = true;
     } else if (prevLen.current === 0 || atBottom || (messages.at(-1)?.fromMe && messages.at(-1)?.id !== prevLast.current)) {
       // Nur bei einer wirklich neuen eigenen Nachricht nach unten springen, nicht bei jeder Aktualisierung
       // (Lesebestätigung, Reaktion …), sonst reißt es einen beim Hochscrollen immer wieder nach unten
@@ -183,7 +205,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
   useEffect(() => {
     const el = scroller.current, box = inner.current;
     if (!el || !box || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => { if (bottomRef.current) el.scrollTop = el.scrollHeight; prevHeight.current = el.scrollHeight; });
+    const ro = new ResizeObserver(() => { if (anchorNew.current) toNewSep(); else if (bottomRef.current) el.scrollTop = el.scrollHeight; prevHeight.current = el.scrollHeight; });
     ro.observe(box);
     ro.observe(el); // Tastatur auf/zu: Chat bleibt unten und gleitet mit
     return () => ro.disconnect();
@@ -312,7 +334,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
 
   // Wie bei iMessage: Wer im Verlauf mit dem Finger nach unten wischt (also nach oben scrollt), schließt die Tastatur
   const touchY = useRef<number | null>(null);
-  const touchStart = (e: React.TouchEvent) => { touchY.current = e.touches[0]?.clientY ?? null; };
+  const touchStart = (e: React.TouchEvent) => { anchorNew.current = false; touchY.current = e.touches[0]?.clientY ?? null; };
   const touchMove = (e: React.TouchEvent) => {
     const y = e.touches[0]?.clientY;
     if (touchY.current == null || y == null || y - touchY.current < 12) return;
@@ -385,13 +407,14 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
               <button className="icon-btn small" onClick={() => setMissed(null)} aria-label={T('Ausblenden')}><Icon name="close" size={13} /></button></div>
       )}
       {loadingOld && <div className="loading-old floating">{T('Lade ältere Nachrichten …')}</div>}
-      <div className="messages" ref={scroller} onScroll={onScroll} onTouchStart={touchStart} onTouchMove={touchMove}>
+      <div className="messages" ref={scroller} onScroll={onScroll} onWheel={() => { anchorNew.current = false; }} onTouchStart={touchStart} onTouchMove={touchMove}>
         <div className="messages-inner" ref={inner}>
         {!messages && <div className="loading-old">{T('Lade …')}</div>}
         {messages && !messages.length && <div className="loading-old">{T('Noch keine Nachrichten.')}</div>}
         {items.map(({ m, day, showName, album }) => (
           <Fragment key={m.id}>
             {day && <div className="day"><span>{day}</span></div>}
+            {firstNew.current && (m.id === firstNew.current || album?.some((a) => a.id === firstNew.current)) && <div className="new-sep" ref={newSep}><span>{T('Neue Nachrichten')}</span></div>}
             <MessageBubble m={m} album={album} group={group} showName={showName} senderAvatar={group && !m.fromMe ? senderAv[m.senderId] ?? null : undefined} replied={m.replyToRemoteId ? byRemote.get(m.replyToRemoteId) ?? null : undefined}
               reminder={reminders.get(m.id)} trLang={tr?.langName ? adjLang(tr.langName) : null}
               onAction={openMenu} onReact={react} onJump={jump} onSwipe={swipe} onReactions={showReactions}
