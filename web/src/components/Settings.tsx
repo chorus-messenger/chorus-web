@@ -239,7 +239,7 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
             </div>
 
             <div className="ios-card">
-              <Row tile={<Tile color="#ff9500" icon="sparkle" />} title={T('Labor')} sub={T('Funktionen ein- und ausblenden')} onClick={() => go('labs')} />
+              <Row tile={<Tile color="#ff9500" icon="settings" />} title={T('Labor')} sub={T('Funktionen ein- und ausblenden')} onClick={() => go('labs')} />
               <Row tile={<Tile color="#636366" icon="info" />} title={T('Über Chorus')} value={server.version} onClick={() => go('about')} />
             </div>
 

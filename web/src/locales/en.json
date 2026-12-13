@@ -1282,5 +1282,22 @@
  "GIFs senden": "Send GIFs",
  "„GIF senden“ im Plus-Menü": "“Send GIF” in the plus menu",
  "Mit wem du schreibst, Jahresrückblick (unter „Meins“)": "Who you write with, year in review (under “Mine”)",
- "Messenger, Nextcloud, KI und mehr": "Messengers, Nextcloud, AI and more"
+ "Messenger, Nextcloud, KI und mehr": "Messengers, Nextcloud, AI and more",
+ "KI in diesem Chat": "AI in this chat",
+ "Darf die KI den Verlauf dieses Chats lesen?": "May the AI read this chat’s history?",
+ "Verlauf freigegeben": "History shared",
+ "Verlauf gesperrt": "History locked",
+ "an": "on",
+ "Übersetzung aus": "Translation off",
+ "Autobot aus": "Autobot off",
+ "Tipp:": "Tip:",
+ "Chat nach links wischen = löschen, nach rechts = archivieren, weit nach rechts = gelesen/ungelesen. Lange drücken = mehrere auswählen.": "Swipe a chat left = delete, right = archive, far right = read/unread. Long-press = select several.",
+ "Blase nach rechts wischen = antworten, nach links = Infos. Doppelt tippen = ❤️. Lange drücken = alle Aktionen.": "Swipe a bubble right = reply, left = info. Double-tap = ❤️. Long-press = all actions.",
+ "oder nach rechts wischen": "or swipe right",
+ "Mehr …": "More …",
+ "Infos": "Info",
+ "oder Blase nach links wischen": "or swipe the bubble left",
+ "KI": "AI",
+ "Chat": "Chat",
+ "Verstanden": "Got it"
 }

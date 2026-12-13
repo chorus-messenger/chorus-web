@@ -9,6 +9,7 @@ import { Icon } from './Icon';
 import { StatusIcon } from './Message';
 import { T } from '../i18n';
 import { useTyping } from '../effects';
+import { Tip } from './Tip';
 
 export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine }: {
   onOpenMessage: (m: Message) => void; onMine: () => void;
@@ -232,6 +233,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
           </button>
         ))}
       </div>}
+      {!q && !sel && shown.length > 2 && <Tip id="list-gestures"><b>{T('Tipp:')}</b> {T('Chat nach links wischen = löschen, nach rechts = archivieren, weit nach rechts = gelesen/ungelesen. Lange drücken = mehrere auswählen.')}</Tip>}
       {!online && <div className="banner warn">{T('Keine Verbindung zum Server. Chorus versucht es weiter …')}</div>}
       {problems.map((a) => (
         <button key={a.id} className="banner warn clickable" onClick={onFixAccount}>

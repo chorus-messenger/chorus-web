@@ -14,11 +14,12 @@ type Busy = '' | 'summary' | 'suggest' | 'toggle' | 'compose' | 'send' | 'dictat
 const TAB_KEY = 'inbox:ai-tab';
 
 /** KI-Leiste über dem Eingabefeld, aufgeteilt in drei Reiter */
-export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
-  chat: Chat; replyTo: Message | null; onClose: () => void; onUse: (text: string) => void; onError: (t: string) => void;
+export function AiPanel({ chat, replyTo, onClose, onUse, onError, onTranslate }: {
+  onTranslate: () => void; chat: Chat; replyTo: Message | null; onClose: () => void; onUse: (text: string) => void; onError: (t: string) => void;
 }) {
   const ai = useAi();
   const autobotOn = useLab('autobot');
+  const voiceLab = useLab('voiceClone'); // Hooks vor jedem frühen return
   const [tab, setTabState] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) as Tab) || 'write');
   const setTab = (t: Tab) => { setTabState(t); localStorage.setItem(TAB_KEY, t); };
   const [busy, setBusy] = useState<Busy>('');
@@ -31,7 +32,7 @@ export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
   if (ai && !ai.features.text) {
     return (
       <div className="ai-panel">
-        <div className="ai-head"><span className="ai-title"><Icon name="robot" size={18} /> {T('KI-Assistent')}</span><CloseBtn onClose={onClose} /></div>
+        <div className="ai-head"><span className="ai-title"><Icon name="sparkle" size={18} /> {T('KI-Assistent')}</span><CloseBtn onClose={onClose} /></div>
         <div className="ai-empty">
           <p>{T('Die KI schreibt Nachrichten für dich, fasst Chats zusammen und kann selbst antworten. Dafür braucht es einen Schlüssel für Claude oder ChatGPT.')}</p>
           <button className="btn primary" onClick={openSettings}><Icon name="settings" size={18} /> {T('KI einrichten')}</button>
@@ -41,7 +42,6 @@ export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
   }
 
   const autoOn = !!chat.autopilot?.on;
-  const voiceLab = useLab('voiceClone');
   const shownTab = tab === 'auto' && !autobotOn && !autoOn ? 'write' : tab;
   return (
     <div className="ai-panel">
@@ -53,20 +53,17 @@ export function AiPanel({ chat, replyTo, onClose, onUse, onError }: {
         </div>
         <CloseBtn onClose={onClose} />
       </div>
+      {ai && <AiChatStatus chat={chat} busy={!!busy} autobot={autobotOn || autoOn}
+        onShare={(on) => {
+          if (!on && !confirm(T('KI-Freigabe für diesen Chat zurücknehmen? Antwortvorschläge, Zusammenfassung, Übersetzung und Autobot sind dann hier aus.'))) return;
+          run('toggle', () => api.ai.setChat(chat.id, on).then(() => {}));
+        }}
+        onTranslate={onTranslate} onAutobot={() => setTab('auto')} />}
       {!ai ? <p className="muted">{T('Lade …')}</p>
         : shownTab === 'write' ? <WriteTab chat={chat} replyTo={replyTo} busy={busy} run={run} voiceOk={ai.features.voice && voiceLab} dictateOk={ai.features.transcribe} openSettings={openSettings} onError={onError} onDone={onClose} />
         : !chat.aiEnabled ? <OptIn chat={chat} busy={busy} run={run} what={shownTab === 'auto' ? T('Der Autobot') : T('Zusammenfassen und Vorschläge')} />
         : shownTab === 'overview' ? <OverviewTab chat={chat} busy={busy} run={run} onUse={onUse} />
         : <AutoTab chat={chat} onError={onError} />}
-      {ai && chat.aiEnabled && (
-        <div className="ai-revoke">
-          <span>{T('Chatverlauf ist für die KI freigegeben.')}</span>
-          <button className="link-btn" disabled={!!busy} onClick={() => {
-            if (!confirm(T('KI-Freigabe für diesen Chat zurücknehmen? Antwortvorschläge, Zusammenfassung, Übersetzung und Autobot sind dann hier aus.'))) return;
-            run('toggle', () => api.ai.setChat(chat.id, false).then(() => {}));
-          }}>{T('Freigabe zurücknehmen')}</button>
-        </div>
-      )}
     </div>
   );
 }
@@ -163,7 +160,7 @@ function WriteTab({ chat, replyTo, busy, run, voiceOk, dictateOk, openSettings, 
         {!voiceOk && <button className="link small" onClick={openSettings}>{T('Stimme einrichten')}</button>}
         <span className="grow" />
         <button className="btn primary small" disabled={!task.trim() || !!busy} onClick={() => compose()}>
-          {busy === 'compose' ? <span className="spinner" /> : <Icon name="robot" size={16} />} {T('Formulieren')}
+          {busy === 'compose' ? <span className="spinner" /> : <Icon name="sparkle" size={16} />} {T('Formulieren')}
         </button>
       </div>
     </div>
@@ -200,7 +197,6 @@ function OverviewTab({ chat, busy, run, onUse }: { chat: Chat; busy: Busy; run: 
           {suggestions.map((s, i) => <button key={i} className="ai-chip" onClick={() => onUse(withBot(s))} title={T('Ins Eingabefeld übernehmen')}>{s}</button>)}
         </div>
       )}
-      <button className="link small ai-revoke" disabled={!!busy} onClick={() => run('toggle', () => api.ai.setChat(chat.id, false).then(() => {}))}>{T('Freigabe für diesen Chat zurücknehmen')}</button>
     </div>
   );
 }
@@ -275,6 +271,27 @@ function AutoTab({ chat, onError }: { chat: Chat; onError: (t: string) => void }
         <span className="grow" />
         <label className="ai-inline"><input type="checkbox" checked={a.mark} onChange={(e) => save({ mark: e.target.checked })} /> {T('mit 🤖 markieren')}</label>
       </div>
+    </div>
+  );
+}
+
+/** „KI in diesem Chat“ auf einen Blick: was die KI hier darf, jeweils mit einem Tipp umschaltbar */
+function AiChatStatus({ chat, busy, autobot, onShare, onTranslate, onAutobot }: {
+  chat: Chat; busy: boolean; autobot: boolean; onShare: (on: boolean) => void; onTranslate: () => void; onAutobot: () => void;
+}) {
+  const tr = chat.translate;
+  const a = chat.autopilot;
+  return (
+    <div className="ai-status" role="group" aria-label={T('KI in diesem Chat')}>
+      <button className={`ai-chip${chat.aiEnabled ? ' on' : ''}`} disabled={busy} onClick={() => onShare(!chat.aiEnabled)} title={T('Darf die KI den Verlauf dieses Chats lesen?')}>
+        <Icon name={chat.aiEnabled ? 'check' : 'lock'} size={14} />{chat.aiEnabled ? T('Verlauf freigegeben') : T('Verlauf gesperrt')}
+      </button>
+      <button className={`ai-chip${tr?.on ? ' on' : ''}`} onClick={onTranslate}>
+        <Icon name="globe" size={14} />{tr?.on ? T('Übersetzung · {0}', tr.langName ?? T('an')) : T('Übersetzung aus')}
+      </button>
+      {autobot && chat.kind !== 'channel' && <button className={`ai-chip${a?.on ? ' on' : ''}`} onClick={onAutobot}>
+        <Icon name="robot" size={14} />{a?.on ? T('Autobot an') : T('Autobot aus')}
+      </button>}
     </div>
   );
 }
