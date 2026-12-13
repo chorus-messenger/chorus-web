@@ -95,6 +95,19 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
   const aiAnim = useExit(aiOpen, 240);
   const menuAnim = useExit(!!menu, 180);
   const [menuShown, setMenuShown] = useState<typeof menu>(null);
+  // Menü nach dem Rendern mit seiner echten Größe in den sichtbaren Bereich schieben (Höhe hängt von den Einträgen ab)
+  const menuBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = menuBox.current;
+    if (!box || !menu) return;
+    const vv = window.visualViewport;
+    const vw = vv?.width ?? window.innerWidth, vh = vv?.height ?? window.innerHeight, oy = vv?.offsetTop ?? 0, ox = vv?.offsetLeft ?? 0;
+    box.style.maxHeight = `${vh - 16}px`;
+    if (window.innerWidth < 640) return; // unten als Blatt, nur Höhe begrenzen
+    const r = box.getBoundingClientRect();
+    box.style.left = `${Math.max(ox + 8, Math.min(menu.x, ox + vw - r.width - 8))}px`;
+    box.style.top = `${Math.max(oy + 8, Math.min(menu.y, oy + vh - r.height - 8))}px`;
+  }, [menu]);
   useEffect(() => { if (menu) setMenuShown(menu); }, [menu]);
   useEffect(() => {
     if (!aiOpen) return;
@@ -436,7 +449,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
 
       {menuAnim.mounted && menuShown && ((menu => (
         <div className={`overlay ${menuAnim.closing ? 'out' : ''}`} onClick={() => setMenu(null)}>
-          <div className="msg-menu" style={menuPos(menu)} onClick={(e) => e.stopPropagation()}>
+          <div className="msg-menu" ref={menuBox} style={menuPos(menu)} onClick={(e) => e.stopPropagation()}>
             {menu.m.status === 'failed' && menu.m.fromMe ? (
               // Nicht gesendet: nur das, was hier Sinn ergibt
               <div className="menu-list">
