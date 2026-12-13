@@ -1492,3 +1492,7 @@ html.font-scaled .composer textarea { font-size: max(16px, calc(15px * var(--fon
 
 /* Chatliste: Zeilen außerhalb des Bildschirms nicht zeichnen (Höhe wird gemerkt) – lange Listen bleiben flüssig */
 .chats > li:not(.search-results):not(.list-empty) { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+
+/* Offline geschrieben: wartet auf Netz */
+.msg.pending.offline .bubble { opacity: .75; }
+.msg.pending.offline .pending-meta { display: inline-flex; align-items: center; gap: 4px; }

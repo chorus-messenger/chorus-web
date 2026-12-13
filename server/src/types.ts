@@ -108,6 +108,8 @@ export interface Attachment {
   height?: number;
   /** Animation (GIF): ohne Ton in Schleife abspielen */
   gif?: boolean;
+  /** Platzhalterfarbe (#rrggbb), solange die Vorschau lädt */
+  ph?: string;
   /** Kennung beim Messenger, um den Anhang später abzuholen */
   remoteRef?: string;
 }

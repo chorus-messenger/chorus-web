@@ -1,0 +1,31 @@
+name: Ruckel-Test
+
+# Misst bei jedem PR, wie flüssig Chatliste und ein langer Chat scrollen (Demo-Daten, iPhone 13, CPU 4× gedrosselt).
+# Ergebnis steht in der Zusammenfassung des Laufs. Blockiert das Mergen nicht, warnt aber bei vielen Rucklern.
+on:
+  pull_request:
+
+jobs:
+  smooth:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        working-directory: server
+      - run: npm rebuild better-sqlite3-multiple-ciphers
+        working-directory: server
+      - run: npm ci --ignore-scripts && npm run build
+        working-directory: web
+      - name: Playwright
+        run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Demo-Server starten
+        run: mkdir -p $RUNNER_TEMP/demo && (DEMO=1 DEMO_BULK=1 DATA_DIR=$RUNNER_TEMP/demo PORT=8099 npx tsx src/index.ts > $RUNNER_TEMP/server.log 2>&1 &) && for i in $(seq 1 60); do curl -sf localhost:8099/api/state && break; sleep 1; done
+        working-directory: server
+      - run: node scripts/smooth.cjs http://localhost:8099
+        working-directory: web

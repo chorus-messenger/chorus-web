@@ -5,10 +5,10 @@ import { useSyncExternalStore } from 'react';
  * bis der Messenger die echte Nachricht zurückmeldet.
  */
 export type Outgoing = {
-  id: number; chatId: string; name: string; kind: 'image' | 'video' | 'file' | 'voice'; duration?: number;
+  id: number; chatId: string; name: string; kind: 'image' | 'video' | 'file' | 'voice' | 'text'; duration?: number; text?: string;
   url: string | null; caption?: string;
   progress: number; // 0–1 Hochladen
-  phase: 'upload' | 'work' | 'error'; // work = Server bearbeitet/sendet
+  phase: 'upload' | 'work' | 'error' | 'offline'; // work = Server bearbeitet/sendet, offline = wartet auf Netz (offline.ts)
   error?: string;
 };
 

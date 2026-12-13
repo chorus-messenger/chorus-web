@@ -1,4 +1,5 @@
 import { haptic } from '../haptics';
+import { enqueue, isNetworkError } from '../offline';
 import { useLab } from '../labs';
 import { useEffect, useRef, useState, type ReactNode, Suspense } from 'react';
 import { createPortal } from 'react-dom';
@@ -204,6 +205,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
       }));
       for (let i = 0; i < fs.length; i++) {
         const id = ids[i];
+        if (!navigator.onLine) { outbox.remove(id); await queueFile(fs[i], i === 0 ? t : undefined); continue; }
         try {
           const dims = isVideo(fs[i]) ? await videoSize(fs[i]) : null;
           await api.upload(chat.id, fs[i], fs[i].name, {
@@ -212,6 +214,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
           });
           outbox.remove(id);
         } catch (e: any) {
+          if (isNetworkError(e)) { outbox.remove(id); await queueFile(fs[i], i === 0 ? t : undefined); continue; }
           outbox.update(id, { phase: 'error', error: e.message });
           onError(`${fs[i].name}: ${e.message}`);
         }
@@ -221,12 +224,23 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
     if (!t) return;
     const r = replyTo?.remoteId;
     const translate = canTr && !noTr;
-    haptic(); setText(''); setNoTr(false); onSent(); armRise();
+    haptic(); setText(''); setNoTr(false); onSent();
+    // Kein Netz: in die Warteschlange, geht raus, sobald wieder Verbindung da ist
+    if (!navigator.onLine) { void enqueue({ chatId: chat.id, text: t, replyTo: r ?? null, translate }); return; }
+    armRise();
     try { await api.send(chat.id, t, r, translate); } catch (e: any) {
+      if (isNetworkError(e)) { void enqueue({ chatId: chat.id, text: t, replyTo: r ?? null, translate }); return; }
       // Steht noch keine „fehlgeschlagen“-Blase im Chat (offline, Übersetzung gescheitert, Konto getrennt), Text zurückholen statt ihn zu verlieren
       if (!(e instanceof ApiError && e.data?.shown)) setText((cur) => cur || t);
       onError(e.message);
     }
+  };
+
+  /** Datei für später merken (kein Netz) */
+  const queueFile = async (f: File, caption?: string) => {
+    const kind = isVideo(f) ? 'video' : f.type.startsWith('image/') ? 'image' : 'file';
+    const dims = kind === 'video' ? await videoSize(f).catch(() => null) : null;
+    await enqueue({ chatId: chat.id, file: f, name: f.name, fileKind: kind, caption, translate: !!caption && canTr && !noTr, replyTo: replyTo?.remoteId ?? null, ...(dims ?? {}) });
   };
 
   /** Zeitversetzt senden */

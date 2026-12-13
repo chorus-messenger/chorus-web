@@ -27,6 +27,7 @@ import { setBroadcast } from './broadcastState';
 import { notice, undoable, useUndoHidden } from './undo';
 import { UndoToast } from './components/UndoToast';
 import { syncPrefs } from './prefs';
+import { flushQueue, restoreQueue } from './offline';
 
 /**
  * Frisch geladene Liste mit der alten abgleichen: Unveränderte Einträge behalten ihr altes Objekt.
@@ -143,6 +144,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   useEffect(() => {
     if (!live) return;
     void syncPrefs(); // Aussehen & Co. vom Profil übernehmen (gleich auf allen Geräten)
+    void restoreQueue(); // offline Geschriebenes wieder anzeigen und senden
     api.planned().then(setPlanned).catch(() => {});
     api.accounts().then((a) => { setAccounts(a); if (!a.some((x) => x.network !== 'notes')) setPanel('add'); });
     api.chats().then(async (cs) => {
@@ -422,6 +424,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   // Nach dem Wiederverbinden (z. B. App aus dem Hintergrund geholt): Chatliste und offenen Chat frisch laden
   const refreshRef = useRef<() => void>(() => {});
   refreshRef.current = () => {
+    void flushQueue(); // wieder verbunden: Wartendes senden
     api.chats().then((cs) => setChats((cur) => keepChats(cur, cs))).catch(() => {});
     api.accounts().then(setAccounts).catch(() => {});
     loaded.current.clear(); // andere Chats beim Öffnen neu holen

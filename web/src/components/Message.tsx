@@ -243,7 +243,7 @@ function Mosaic({ tiles, lead }: { tiles: { m: Message; a: Attachment; i: number
       {tiles.slice(0, 4).map((t, k) => {
         const pending = t.m.status === 'pending';
         return (
-          <a key={`${t.m.id}:${t.i}`} className="mosaic-tile" href={pending ? undefined : items[k].src} data-remote={t.m !== lead ? t.m.remoteId : undefined}
+          <a key={`${t.m.id}:${t.i}`} className="mosaic-tile" style={t.a.ph ? { background: t.a.ph } : undefined} href={pending ? undefined : items[k].src} data-remote={t.m !== lead ? t.m.remoteId : undefined}
             onClick={(e) => { e.preventDefault(); if (!pending) openLightbox(items[k], items, k); }}>
             {!pending && <MediaThumb m={t.m} a={{ ...t.a, kind: effKind(t.a) }} i={t.i} />}
             {k === 3 && more > 0 && <span className="mosaic-more">+{more}</span>}
@@ -282,7 +282,7 @@ export function AttachmentView({ m, a: raw, i }: { m: Message; a: Attachment; i:
   if (failed) return <FileCard m={m} a={a} i={i} note={T('Vorschau nicht verfügbar')} />;
   if (a.kind === 'image' || a.kind === 'sticker') {
     // Größe bekannt: Breite und Seitenverhältnis fest vorgeben, damit beim Laden nichts springt
-    const sized = a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}`, width: a.width } : undefined;
+    const sized = a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}`, width: a.width, background: a.ph } : a.ph ? { background: a.ph } : undefined;
     return (
       <a className={`att-img ${a.kind}`} href={pending ? undefined : url} style={sized}
         onClick={(e) => { e.preventDefault(); if (!pending) openLightbox({ src: url, name: a.name, download: attachmentUrl(m, i, true), ref: { m, i } }); }}>
@@ -295,7 +295,7 @@ export function AttachmentView({ m, a: raw, i }: { m: Message; a: Attachment; i:
   // Video: nur Standbild mit Play-Symbol; Tippen spielt es im Vollbild ab (Lightbox startet es noch in der Tipp-Geste, also mit Ton)
   if (a.kind === 'video') return (
     <a className="att-img att-vid" href={pending ? undefined : url}
-      style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}`, width: a.width } : undefined}
+      style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}`, width: a.width, background: a.ph } : a.ph ? { background: a.ph } : undefined}
       onClick={(e) => { e.preventDefault(); if (!pending) openLightbox({ src: url, name: a.name, download: attachmentUrl(m, i, true), video: true, ref: { m, i } }); }}>
       {!pending && <MediaThumb m={m} a={a} i={i} />}
       <span className="att-vid-play"><Icon name="play" size={26} /></span>

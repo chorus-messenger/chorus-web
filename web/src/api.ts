@@ -43,6 +43,8 @@ export interface Attachment {
   kind: 'image' | 'video' | 'audio' | 'voice' | 'file' | 'sticker'; durationSec?: number; width?: number; height?: number;
   /** Animation (GIF): ohne Ton in Schleife abspielen */
   gif?: boolean;
+  /** Platzhalterfarbe, solange die Vorschau lädt */
+  ph?: string;
 }
 export interface GifItem { id: string; title: string; preview: string; width: number; height: number }
 /** Filter der Nachrichtensuche */
