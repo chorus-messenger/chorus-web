@@ -22,6 +22,8 @@ import { T } from './i18n';
 import { clearSnapshot, readSnapshot, writeSnapshot, type Snapshot } from './snapshot';
 import { setTyping } from './effects';
 import { setBroadcast } from './broadcastState';
+import { notice, undoable, useUndoHidden } from './undo';
+import { UndoToast } from './components/UndoToast';
 
 /**
  * Frisch geladene Liste mit der alten abgleichen: Unveränderte Einträge behalten ihr altes Objekt.
@@ -427,18 +429,22 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     if (activeRef.current) { const id = activeRef.current; api.messages(id).then((ms) => setMessages((m) => new Map(m).set(id, keepSame(m.get(id), ms)))).catch(() => {}); }
   }, []);
 
-  // Gelöschte Chats verschwinden sofort, das Löschen beim Messenger läuft im Hintergrund
-  const [gone, setGone] = useState<Set<string>>(() => new Set());
-  const removeChats = useCallback(async (ids: string[]) => {
-    setGone((g) => new Set([...g, ...ids]));
+  // Gelöschte Chats verschwinden sofort. Gelöscht wird erst nach der Rückgängig-Frist (undo.ts), bei Fehler kommt der Chat zurück.
+  const removeChats = useCallback((ids: string[]) => {
+    const all = ids.map((id) => chatsRef.current.get(id)).filter(Boolean) as Chat[];
+    const mail = all.length > 0 && all.every((c) => c.network === 'email');
+    const n = ids.length;
     setActive((a) => (a && ids.includes(a) ? null : a));
-    const failed: string[] = []; let err = '';
-    await Promise.all(ids.map((id) => api.deleteChat(id).catch((e: any) => { failed.push(id); err = e?.message ?? T('Fehler'); })));
-    setGone((g) => { const n = new Set(g); for (const id of ids) n.delete(id); return n; });
-    if (failed.length) return T('Löschen fehlgeschlagen{0}', err ? `: ${err}` : '');
-    setChats((cs) => { const n = new Map(cs); for (const id of ids) n.delete(id); return n; });
-    return '';
+    const label = mail ? (n > 1 ? T('{0} E-Mail-Unterhaltungen im Papierkorb', n) : T('E-Mails in den Papierkorb verschoben'))
+      : n > 1 ? T('{0} Chats gelöscht', n) : T('Chat gelöscht');
+    undoable(label, async () => {
+      const failed: string[] = []; let err = '';
+      await Promise.all(ids.map((id) => api.deleteChat(id).catch((e: any) => { failed.push(id); err = e?.message ?? T('Fehler'); })));
+      setChats((cs) => { const m = new Map(cs); for (const id of ids) if (!failed.includes(id)) m.delete(id); return m; });
+      if (failed.length) notice(T('Löschen fehlgeschlagen{0}', err ? `: ${err}` : ''));
+    }, { hide: ids });
   }, []);
+  const gone = useUndoHidden();
   const sortedChats = useMemo(() => [...chats.values()].filter((c) => !gone.has(c.id)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastTs - a.lastTs), [chats, gone]);
   const unreadTotal = useMemo(() => sortedChats.reduce((n, c) => n + (c.muted || c.archived ? 0 : c.unread), 0), [sortedChats]);
   unreadRef.current = unreadTotal;
@@ -491,7 +497,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
           <ChatView key={chat.id} chat={chat} account={account} messages={merged} onBack={() => openChat(null)} loadOlder={loadOlder}
             linked={linkedIds.map((id) => chats.get(id)!).filter(Boolean)} accounts={accounts} focus={focus} planned={planned}
             onGallery={() => setGallery({ ids: linkedIds, title: chat.title })} onOpenMessage={openAt}
-            onRemove={() => { const id = chat.id; openChat(null); void removeChats([id]).then((err) => { if (err) alert(err); }); }}
+            onRemove={() => { const id = chat.id; openChat(null); removeChats([id]); }}
             onPatchChat={async (p) => { const c = await api.patchChat(chat.id, p); setChats((cs) => new Map(cs).set(c.id, c)); }}
             onChat={(c) => setChats((cs) => new Map(cs).set(c.id, c))} />
         ) : (
@@ -509,6 +515,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       <Lightbox />
       <FileViewer />
       <SaveAsHost />
+      <UndoToast />
       {banner && (
         <button key={banner.n} className="in-app-banner" onClick={() => { setBanner(null); const mm = banner.msgId ? [...messages.values()].flat().find((x) => x.id === banner.msgId) : null; if (mm) void openAt(mm); else openChat(banner.chat.id); }}>
           <Avatar name={banner.chat.alias || banner.chat.title} src={banner.chat.avatar} network={banner.chat.network} size={36} />
