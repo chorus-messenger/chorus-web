@@ -1522,3 +1522,4 @@ html.font-scaled .composer textarea { font-size: max(16px, calc(15px * var(--fon
 .bday-list { flex: 1; display: grid; gap: 6px; min-width: 0; }
 .bday-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .results-head-li { list-style: none; }
+.faceid-btn { margin-bottom: 2px; }
