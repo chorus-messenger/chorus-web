@@ -21,6 +21,10 @@ import { WhenPicker, whenLabel } from './WhenPicker';
 import { T, lang, locale } from '../i18n';
 
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
+/** Bildschirmtastatur offen? (iOS: visualViewport schrumpft deutlich; Hardware-Tastatur am iPad zeigt nur eine schmale Leiste) */
+const softKeyboardOpen = () => { const vv = window.visualViewport; return !!vv && window.innerHeight - vv.height > 150; };
+/** Enter sendet am Desktop und auf Touch-Geräten mit Hardware-Tastatur (iPad), auf der Bildschirmtastatur macht es einen Zeilenumbruch */
+const enterSends = () => !isTouch() || !softKeyboardOpen();
 
 // Gruppenmitglieder für @-Erwähnungen, einmal pro Chat und App-Start geladen
 const memberCache = new Map<string, Promise<{ id: string; name: string }[]>>();
@@ -253,7 +257,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
       if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickMention(mMatches[Math.min(mSel, mMatches.length - 1)]); return; }
       if (e.key === 'Escape') { e.preventDefault(); setMClosed(mq!.at); return; }
     }
-    if (e.key === 'Enter' && !e.shiftKey && !isTouch()) { e.preventDefault(); send(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) { e.preventDefault(); send(); }
     if (e.key === 'Escape') { onCancel(); setEmoji(false); }
   };
 
