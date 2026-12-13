@@ -5,6 +5,7 @@ import './styles.css';
 import { applyAccent, applyBubbles, applyChatBg, applyShape } from './bubbles';
 import { T } from './i18n';
 import { applyFont } from './prefs';
+import { preloadSnapshot } from './snapshot';
 applyAccent();
 applyFont();
 applyBubbles();
@@ -150,4 +151,5 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Guard><App /></Guard></StrictMode>);
+// Gespeicherten Stand (IndexedDB) vor dem ersten Zeichnen holen, damit die Chatliste sofort dasteht
+void preloadSnapshot().finally(() => createRoot(document.getElementById('root')!).render(<StrictMode><Guard><App /></Guard></StrictMode>));

@@ -1,21 +1,23 @@
 import { haptic } from '../haptics';
 import { useLab } from '../labs';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { api, ApiError, type Chat, type Message } from '../api';
 import { duration } from '../util';
 import { Icon } from './Icon';
 import { EmojiPicker } from './EmojiPicker';
-import { ImageEditor } from './ImageEditor';
-import { VideoEditor, type VideoEdit } from './VideoEditor';
+import type { VideoEdit } from './VideoEditor';
+import { lazyNamed } from '../lazy';
+const ImageEditor = lazyNamed(() => import('./ImageEditor'), 'ImageEditor');
+const VideoEditor = lazyNamed(() => import('./VideoEditor'), 'VideoEditor');
+const ImmichPicker = lazyNamed(() => import('./ImmichPicker'), 'ImmichPicker');
+const GifPicker = lazyNamed(() => import('./GifPicker'), 'GifPicker');
 import { outbox } from '../outbox';
 import { audioSession } from '../player';
 import { armRise } from '../sendAnim';
 import { previewOf } from './Message';
 import { useStorage } from '../storageState';
 import { NextcloudBrowser } from './NextcloudBrowser';
-import { ImmichPicker } from './ImmichPicker';
-import { GifPicker } from './GifPicker';
 import { PollSheet, canPoll } from './Poll';
 import { useAi } from '../aiState';
 import { WhenPicker, whenLabel } from './WhenPicker';
@@ -43,7 +45,7 @@ function mentionQuery(text: string, caret: number): { at: number; q: string } | 
 // Vollbild-Fenster (Immich, Nextcloud, GIF, Editoren, Planen) direkt an <body> hängen: Die glasige
 // Eingabeleiste (.chat-dock mit backdrop-filter) wird sonst zum Bezugsrahmen für position: fixed,
 // und die Fenster landen eingesperrt in bzw. unter der Leiste.
-const toBody = (n: ReactNode) => createPortal(n, document.body);
+const toBody = (n: ReactNode) => createPortal(<Suspense fallback={null}>{n}</Suspense>, document.body);
 
 export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, onResize, disabled, replyTo, editing, inject, onAi, aiOpen, onCancel, onSent, onError, onInfo, onEmpty }: {
   chat: Chat; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
