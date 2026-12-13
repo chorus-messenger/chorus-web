@@ -87,7 +87,7 @@ export class Store {
     if (!mcols.includes('poll')) this.db.exec('ALTER TABLE messages ADD COLUMN poll TEXT');
     this.db.exec(`CREATE INDEX IF NOT EXISTS messages_poll_ref ON messages(json_extract(poll, '$.ref')) WHERE poll IS NOT NULL`);
     if (!cols.includes('autopilot')) this.db.exec('ALTER TABLE chats ADD COLUMN autopilot TEXT');
-    for (const [c, t] of [['archived', 'INTEGER NOT NULL DEFAULT 0'], ['alias', 'TEXT'], ['custom_avatar', 'TEXT'], ['info', 'TEXT'], ['note', 'TEXT'], ['translate', 'TEXT'], ['link', 'TEXT'], ['send_via', 'TEXT'], ['peer', 'TEXT'], ['draft', 'TEXT'], ['draft_ts', 'INTEGER']] as const)
+    for (const [c, t] of [['archived', 'INTEGER NOT NULL DEFAULT 0'], ['alias', 'TEXT'], ['custom_avatar', 'TEXT'], ['info', 'TEXT'], ['note', 'TEXT'], ['translate', 'TEXT'], ['link', 'TEXT'], ['send_via', 'TEXT'], ['peer', 'TEXT'], ['draft', 'TEXT'], ['draft_ts', 'INTEGER'], ['snooze_until', 'INTEGER'], ['woke_at', 'INTEGER'], ['quiet', 'INTEGER NOT NULL DEFAULT 0'], ['auto_transcribe', 'INTEGER NOT NULL DEFAULT 0']] as const)
       if (!cols.includes(c)) this.db.exec(`ALTER TABLE chats ADD COLUMN ${c} ${t}`);
     // Lesebestätigungen/Bearbeitungen ohne bekannten Chat suchen die Nachricht über remote_id (sonst jedes Mal die ganze Tabelle);
     // Galerie und Suche über alle Chats laufen neueste zuerst über ts
@@ -185,7 +185,7 @@ export class Store {
       id: r.id, accountId: r.account_id, network: r.network, remoteId: r.remote_id, title: r.title, kind: r.kind,
       lastTs: r.last_ts, lastText: r.last_text, unread: r.unread, pinned: !!r.pinned, muted: !!r.muted,
       avatarFileId: r.avatar_file_id, aiEnabled: !!r.ai_enabled, autopilot: r.autopilot ? JSON.parse(r.autopilot) : null,
-      customAvatar: !!r.custom_avatar, netTitle: r.title, alias: r.alias ?? null, archived: !!r.archived, info: r.info ? JSON.parse(r.info) : null, note: r.note ?? null, translate: r.translate ? JSON.parse(r.translate) : null, link: r.link ?? null, sendVia: r.link ? r.send_via ?? null : null, peer: r.peer ? JSON.parse(r.peer) : null, draft: r.draft || null, draftTs: r.draft_ts ?? null, lastMine: this.lastMine(r.id),
+      customAvatar: !!r.custom_avatar, netTitle: r.title, alias: r.alias ?? null, archived: !!r.archived, snoozeUntil: r.snooze_until ?? null, wokeAt: r.woke_at ?? null, quiet: !!r.quiet, autoTranscribe: !!r.auto_transcribe, info: r.info ? JSON.parse(r.info) : null, note: r.note ?? null, translate: r.translate ? JSON.parse(r.translate) : null, link: r.link ?? null, sendVia: r.link ? r.send_via ?? null : null, peer: r.peer ? JSON.parse(r.peer) : null, draft: r.draft || null, draftTs: r.draft_ts ?? null, lastMine: this.lastMine(r.id),
       avatar: (r.custom_avatar || r.avatar_file_id) ? `/api/chats/${encodeURIComponent(r.id)}/avatar?v=${String(r.custom_avatar || r.avatar_file_id).slice(0, 8)}` : null,
     };
     const k = this.contactOf(r, c.info, c.peer);
@@ -269,15 +269,21 @@ export class Store {
       WHERE c.title LIKE ? ESCAPE '\\' OR c.alias LIKE ? ESCAPE '\\' OR c.remote_id LIKE ? ESCAPE '\\' ORDER BY c.last_ts DESC LIMIT ?`).all(like, like, like, limit).map((r) => this.rowToChat(r));
   }
   setPinned(id: string, on: boolean) { this.q('UPDATE chats SET pinned=? WHERE id=?').run(Number(on), id); }
-  updateChat(id: string, patch: Partial<Pick<Chat, 'pinned' | 'muted' | 'unread' | 'archived' | 'alias' | 'note'>> & { aiEnabled?: boolean }) {
-    const cols: Record<string, string> = { pinned: 'pinned', muted: 'muted', unread: 'unread', aiEnabled: 'ai_enabled', archived: 'archived', alias: 'alias', note: 'note' };
+  updateChat(id: string, patch: Partial<Pick<Chat, 'pinned' | 'muted' | 'unread' | 'archived' | 'alias' | 'note' | 'snoozeUntil' | 'wokeAt' | 'quiet' | 'autoTranscribe'>> & { aiEnabled?: boolean }) {
+    const cols: Record<string, string> = { pinned: 'pinned', muted: 'muted', unread: 'unread', aiEnabled: 'ai_enabled', archived: 'archived', alias: 'alias', note: 'note',
+      snoozeUntil: 'snooze_until', wokeAt: 'woke_at', quiet: 'quiet', autoTranscribe: 'auto_transcribe' };
     for (const [k, v] of Object.entries(patch)) {
       if (cols[k] === undefined) continue;
       let val: unknown = typeof v === 'boolean' ? Number(v) : v;
       if ((k === 'alias' || k === 'note') && typeof val === 'string') val = val.trim().slice(0, k === 'note' ? 2000 : 100) || null;
       if (k === 'unread') val = Math.max(0, Number(val) || 0);
+      if (k === 'snoozeUntil' || k === 'wokeAt') val = Number(val) > 0 ? Math.round(Number(val)) : null;
       this.q(`UPDATE chats SET ${cols[k]}=? WHERE id=?`).run(val ?? null, id);
     }
+  }
+  /** Zurückgestellte Chats, deren Zeit gekommen ist */
+  dueSnoozes(now: number): string[] {
+    return (this.q('SELECT id FROM chats WHERE snooze_until IS NOT NULL AND snooze_until<=?').all(now) as { id: string }[]).map((r) => r.id);
   }
   /** Profil-Infos/-Bild vom Messenger, eigenes Bild */
   setChatInfo(id: string, info: unknown, avatarFileId?: string | null) {

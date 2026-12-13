@@ -28,6 +28,10 @@ export interface Chat {
   /** Halb getippte Nachricht, auf allen Geräten gleich */
   draft?: string | null; draftTs?: number | null;
   avatar?: string | null; customAvatar?: boolean; netTitle?: string; alias?: string | null; archived?: boolean; note?: string | null;
+  /** Zurückgestellt bis; wokeAt = wieder aufgetaucht (Sortierung) */
+  snoozeUntil?: number | null; wokeAt?: number | null;
+  /** Unsichtbar lesen (keine Lesebestätigungen) / Sprachnachrichten automatisch als Text */
+  quiet?: boolean; autoTranscribe?: boolean;
   info?: { phone?: string; username?: string; about?: string; description?: string; members?: number; fetchedAt?: number } | null;
 }
 export interface EmailConfig {
@@ -166,6 +170,8 @@ export const api = {
   renameProfile: (id: string, name: string) => req<PublicProfile>('PATCH', `/api/profiles/${id}`, { name }),
   deleteProfile: (id: string) => req('DELETE', `/api/profiles/${id}`),
   setAvatar: (id: string, jpeg: Blob) => { const f = new FormData(); f.append('file', jpeg, 'avatar.jpg'); return req<PublicProfile>('PUT', `/api/profiles/${id}/avatar`, f); },
+  stealth: () => req<{ on: boolean }>('GET', '/api/stealth'),
+  setStealth: (on: boolean) => req<{ on: boolean }>('PUT', '/api/stealth', { on }),
   prefs: () => req<{ ts: number; prefs: Record<string, string> }>('GET', '/api/prefs'),
   setPrefs: (prefs: Record<string, string>, ts: number) => req<{ ts: number }>('PUT', '/api/prefs', { prefs, ts }),
   gifSettings: () => req<GifSettings>('GET', '/api/gifs/settings'),
@@ -217,7 +223,7 @@ export const api = {
   chats: () => req<Chat[]>('GET', '/api/chats'),
   allowedReactions: (chatId: string) => req<{ allowed: string[] | null }>('GET', `/api/chats/${enc(chatId)}/reactions`),
   deleteChat: (id: string) => req('DELETE', `/api/chats/${enc(id)}`),
-  patchChat: (id: string, patch: Partial<Pick<Chat, 'pinned' | 'muted' | 'archived' | 'alias' | 'note'>>) => req<Chat>('PATCH', `/api/chats/${enc(id)}`, patch),
+  patchChat: (id: string, patch: Partial<Pick<Chat, 'pinned' | 'muted' | 'archived' | 'alias' | 'note' | 'snoozeUntil' | 'wokeAt' | 'quiet' | 'autoTranscribe'>>) => req<Chat>('PATCH', `/api/chats/${enc(id)}`, patch),
   markUnread: (id: string) => req<Chat>('POST', `/api/chats/${enc(id)}/unread`),
   /** Profilbilder der Absender in einer Gruppe (senderId → Bild-URL); pending: weitere werden gerade geholt */
   members: (id: string) => req<{ id: string; name: string }[]>('GET', `/api/chats/${enc(id)}/members`),

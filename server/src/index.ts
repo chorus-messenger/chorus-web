@@ -98,6 +98,13 @@ function ctxOf(p: ProfileEntry): Ctx {
     // Push an jedes Gerät, auf dem Chorus gerade nicht offen und sichtbar ist. Das offene Gerät zeigt selbst einen dezenten Hinweis.
     // Früher reichte ein offenes Gerät (z. B. der Desktop), um die Push-Nachricht an alle Geräte zu unterdrücken.
     hub.subscribe((e) => { if (e.type === 'notify') pushUnlessOpen(ctx, (only, skip) => push.notify(store, e.chat, e.message, skip, only)); });
+    // Sprachnachrichten in Chats mit „automatisch transkribieren“ gleich nach dem Eingang in Text umwandeln
+    hub.subscribe((e) => {
+      if (e.type !== 'message' || e.message.fromMe || e.message.transcript || e.message.deleted || Date.now() - e.message.ts > 15 * 60_000) return;
+      if (!e.message.attachments.some((a) => a.kind === 'voice' || a.kind === 'audio')) return;
+      if (!store.getChat(e.message.chatId)?.autoTranscribe || !ctx.ai?.publicSettings().features.transcribe) return;
+      watchTranscribe(ctx, e.message.id);
+    });
     await hub.startAll();
     await hub.ensureNotes(uiLang(store) === 'de' ? 'Notizen an mich' : 'Notes to self').catch((e) => console.error('[notizen]', e));
     if (process.env.DEMO === '1' && !store.listAccountRows().some((a) => a.network === 'demo')) {
@@ -895,7 +902,7 @@ function watchTranscribe(c: Ctx, id: string): void {
     const text = await c.ai!.transcribe(await h.attachmentData(msg, i), att.mime, att.name);
     h.setTranscript(msg.id, text);
     watchTranscribing.delete(key);
-  })().catch((e: any) => app.log.warn(`[uhr] Transkribieren: ${e?.message ?? e}`));
+  })().catch((e: any) => app.log.warn(`[transkript] ${e?.message ?? e}`));
   if (watchTranscribing.size > 500) watchTranscribing.delete(watchTranscribing.keys().next().value!);
 }
 app.get('/api/w/replies', watchLimit(60), async (req) => {
@@ -1440,6 +1447,8 @@ app.put('/api/prefs', async (req) => {
   return { ts };
 });
 
+app.get('/api/stealth', async (req) => ({ on: H(req).stealth }));
+app.put('/api/stealth', async (req) => { H(req).stealth = !!(req.body as any)?.on; return { on: H(req).stealth }; });
 app.get('/api/keep-deleted', async (req) => ({ on: H(req).keepDeleted }));
 app.put('/api/keep-deleted', async (req) => { H(req).keepDeleted = !!(req.body as any)?.on; return { on: H(req).keepDeleted }; });
 

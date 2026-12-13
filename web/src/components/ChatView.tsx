@@ -8,6 +8,7 @@ import { WhenPicker, whenLabel } from './WhenPicker';
 import { NETWORKS, QUICK_REACTIONS, adjLang, dayLabel } from '../util';
 import { undoable, useUndoHidden } from '../undo';
 import { Tip } from './Tip';
+import { isSnoozed, snoozeChats, unsnoozeChats } from '../snooze';
 import { TranslateSheet } from './TranslateSheet';
 import { ChatThemeSheet } from './ChatThemeSheet';
 import { chatThemeStyle, loadChatTheme } from '../bubbles';
@@ -205,6 +206,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   const reminders = useMemo(() => new Map(mine.filter((p) => p.kind === 'remind' && p.messageId).map((p) => [p.messageId!, p.at])), [mine]);
   const [showPlanned, setShowPlanned] = useState(false);
   const [remindFor, setRemindFor] = useState<Message | null>(null);
+  const [snoozeAsk, setSnoozeAsk] = useState(false);
   const [forward, setForward] = useState<Message | null>(null);
   const tr = chat.translate;
   const [trSheet, setTrSheet] = useState(false);
@@ -397,7 +399,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
         <Avatar name={chat.peer?.name ?? chat.title} size={40} src={chat.avatar} />
         <div className="chat-head-main">
           <b>{chat.title}</b>
-          <small>{chat.peer ? <><span className="dot" style={{ background: NETWORKS.email.color }} />{chat.peer.name !== chat.peer.id ? chat.peer.name : chat.peer.id}</> : multi ? linked.map((c) => <Fragment key={c.id}><span className="dot" style={{ background: NETWORKS[c.network].color }} />{NETWORKS[c.network].name} </Fragment>) : notes ? <>{T('Nur für dich, auf allen Geräten')}{ttl ? ` · ⏳ ${TTLS.find((x) => x[0] === ttl)?.[1] ?? ''}` : ''}</> : <><span className="dot" style={{ background: NETWORKS[chat.network].color }} />{NETWORKS[chat.network].name}{account && account.label !== NETWORKS[chat.network].name ? ` · ${account.label}` : ''}</>}{!connected && T(' · nicht verbunden')}{tr?.on && <span> · 🌐 {tr.langName ?? T('Übersetzung an')}</span>}{chat.autopilot?.on && <span className="autopilot-tag"> {T('· 🤖 Autobot (')}{chat.autopilot.max - chat.autopilot.used} {T('übrig)')}</span>}</small>
+          <small>{chat.peer ? <><span className="dot" style={{ background: NETWORKS.email.color }} />{chat.peer.name !== chat.peer.id ? chat.peer.name : chat.peer.id}</> : multi ? linked.map((c) => <Fragment key={c.id}><span className="dot" style={{ background: NETWORKS[c.network].color }} />{NETWORKS[c.network].name} </Fragment>) : notes ? <>{T('Nur für dich, auf allen Geräten')}{ttl ? ` · ⏳ ${TTLS.find((x) => x[0] === ttl)?.[1] ?? ''}` : ''}</> : <><span className="dot" style={{ background: NETWORKS[chat.network].color }} />{NETWORKS[chat.network].name}{account && account.label !== NETWORKS[chat.network].name ? ` · ${account.label}` : ''}</>}{!connected && T(' · nicht verbunden')}{chat.quiet && <span title={T('Unsichtbar lesen')}> · 🔒</span>}{tr?.on && <span> · 🌐 {tr.langName ?? T('Übersetzung an')}</span>}{chat.autopilot?.on && <span className="autopilot-tag"> {T('· 🤖 Autobot (')}{chat.autopilot.max - chat.autopilot.used} {T('übrig)')}</span>}</small>
         </div>
         </button>
         <button className={`icon-btn ai-compose ${aiOpen ? 'on' : ''}`} onClick={() => setAiOpen((v) => !v)} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="sparkle" /></button>
@@ -407,6 +409,10 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
           {headMenu && (
             <div className="menu right">
               <button onClick={() => { setHeadMenu(false); onPatchChat({ pinned: !chat.pinned }); }}><Icon name="pin" size={18} />{chat.pinned ? T('Nicht mehr anheften') : T('Anheften')}</button>
+              {!notes && (isSnoozed(chat)
+                ? <button onClick={() => { setHeadMenu(false); void unsnoozeChats([chat], planned).then((cs) => cs.forEach(onChat)).catch((e) => flash(e.message)); }}><Icon name="alarm" size={18} />{T('Wieder einblenden')}</button>
+                : <button onClick={() => { setHeadMenu(false); setSnoozeAsk(true); }}><Icon name="alarm" size={18} />{T('Zurückstellen …')}</button>)}
+              {!notes && <button onClick={() => { setHeadMenu(false); void api.patchChat(chat.id, { quiet: !chat.quiet }).then(onChat).catch((e) => flash(e.message)); flash(chat.quiet ? T('Lesebestätigungen wieder an') : T('Unsichtbar: keine Lesebestätigungen an diesen Chat')); }}><Icon name="lock" size={18} />{chat.quiet ? T('Unsichtbar lesen: an') : T('Unsichtbar lesen')}</button>}
               <button onClick={() => { setHeadMenu(false); onPatchChat({ muted: !chat.muted }); }}><Icon name={chat.muted ? 'bell' : 'belloff'} size={18} />{chat.muted ? T('Ton an') : T('Stummschalten')}</button>
               {notes ? <>
                 <div className="menu-label">{T('Neue Notizen verschwinden nach')}</div>
@@ -549,6 +555,9 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
           </div>
         </div>
       ))(menu ?? menuShown))}
+      {snoozeAsk && <WhenPicker title={T('Zurückstellen')} confirm={T('Zurückstellen')} hint={T('Der Chat verschwindet aus der Liste und taucht zur gewählten Zeit oben wieder auf. Du bekommst dann eine Mitteilung.')}
+        onClose={() => setSnoozeAsk(false)}
+        onPick={(at) => { setSnoozeAsk(false); onBack(); void snoozeChats([chat], at).then((cs) => cs.forEach(onChat)).catch((e) => flash(e.message)); }} />}
       {remindFor && <WhenPicker title={T('Erinnern')} confirm={T('Erinnern')} hint={T('Chorus erinnert dich an diese Nachricht, auch wenn die App geschlossen ist.')}
         onClose={() => setRemindFor(null)}
         onPick={(at) => { const m = remindFor; setRemindFor(null); guard(async () => { await api.plan({ kind: 'remind', chatId: m.chatId, at, messageId: m.id, text: previewOf(m).slice(0, 200) }); flash(T('Erinnerung {0}', whenLabel(at))); }); }} />}
