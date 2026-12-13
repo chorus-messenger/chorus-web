@@ -11,8 +11,8 @@ import { T } from '../i18n';
 import { useTyping } from '../effects';
 import { Tip } from './Tip';
 
-export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine }: {
-  onOpenMessage: (m: Message) => void; onMine: () => void;
+export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine, loading }: {
+  onOpenMessage: (m: Message) => void; onMine: () => void; loading?: boolean;
   chats: Chat[]; accounts: Account[]; filter: Filter; setFilter: (f: Filter) => void; active: string | null;
   onOpen: (id: string) => void; onAdd: () => void; onSettings: () => void; onNew: () => void; online: boolean; problems: Account[];
   onFixAccount: () => void; previewOf: (m: Message) => string; onChats: (cs: Chat[]) => void; onRemove: (ids: string[]) => void;
@@ -285,7 +285,8 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
             {hits.map((m) => <HitRow key={m.id} m={m} chat={byId.get(m.chatId)} q={q.trim()} onOpen={onOpenMessage} />)}
           </li>
         )}
-        {!shown.length && !hits.length && !sfOn && (
+        {loading && !shown.length && !q && Array.from({ length: 8 }, (_, i) => <li key={`sk${i}`} className="skel-row" aria-hidden><b /><span><i /><i /></span></li>)}
+        {!loading && !shown.length && !hits.length && !sfOn && (
           <li className="list-empty">
             {accounts.length ? (q ? T('Nichts gefunden.') : filter.archived ? T('Das Archiv ist leer.') : T('Keine Chats in dieser Ansicht.')) : (
               <>

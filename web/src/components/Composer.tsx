@@ -48,8 +48,8 @@ function mentionQuery(text: string, caret: number): { at: number; q: string } | 
 // und die Fenster landen eingesperrt in bzw. unter der Leiste.
 const toBody = (n: ReactNode) => createPortal(<Suspense fallback={null}>{n}</Suspense>, document.body);
 
-export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, onResize, disabled, replyTo, editing, inject, onAi, aiOpen, onCancel, onSent, onError, onInfo, onEmpty }: {
-  chat: Chat; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
+export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, onResize, disabled, replyTo, editing, inject, onAi, aiOpen, onCancel, onSent, onError, onInfo, onEmpty, onEditLast }: {
+  onEditLast?: () => void; chat: Chat; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
   onCancel: () => void; onSent: () => void; onError: (t: string) => void;
 }) {
   const draftKey = `inbox:draft:${draftId ?? chat.id}`;
@@ -277,6 +277,8 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) { e.preventDefault(); send(); }
     if (e.key === 'Escape') { onCancel(); setEmoji(false); }
+    // Pfeil nach oben im leeren Feld: letzte eigene Nachricht bearbeiten (wie in Slack/Telegram am Computer)
+    if (e.key === 'ArrowUp' && !text && !editing && !e.shiftKey && onEditLast) { e.preventDefault(); onEditLast(); }
   };
 
   const startRec = async () => {

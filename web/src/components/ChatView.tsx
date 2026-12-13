@@ -446,7 +446,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
       {loadingOld && <div className="loading-old floating">{T('Lade ältere Nachrichten …')}</div>}
       <div className="messages" ref={scroller} onScroll={onScroll} onWheel={() => { anchorNew.current = false; }} onTouchStart={touchStart} onTouchMove={touchMove}>
         <div className="messages-inner" ref={inner}>
-        {!messages && <div className="loading-old">{T('Lade …')}</div>}
+        {!messages && <div className="skel-chat" aria-label={T('Lade …')}>{[62, 40, 75, 52, 30, 68].map((w, i) => <i key={i} className={i % 3 === 1 ? 'out' : ''} style={{ width: `${w}%` }} />)}</div>}
         {messages && !messages.length && <div className="loading-old">{T('Noch keine Nachrichten.')}</div>}
         {items.map(({ m, day, showName, album }) => (
           <Fragment key={m.id}>
@@ -490,7 +490,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
         {!aiOpen && !editing && draftEmpty && ai?.features.text && ai.quickReplies !== false && chat.aiEnabled && (
           <QuickReplies chatId={chat.id} last={messages?.at(-1)} onUse={(t) => setInject({ text: t, n: Date.now() })} />
         )}
-        <Composer onEmpty={setDraftEmpty} chat={sendChat.id === chat.id ? chat : { ...sendChat, translate: chat.translate }} onPickLang={() => setTrSheet(true)} placeholder={multi ? T('Nachricht über {0}', NETWORKS[sendChat.network].name) : undefined} draftId={chat.id} serverDraft={{ text: chat.draft ?? null, ts: chat.draftTs ?? null }} onInfo={flash} onResize={() => { const el = scroller.current; if (el && bottomRef.current) el.scrollTop = el.scrollHeight; }} disabled={!connected} replyTo={replyTo} editing={editing} inject={inject}
+        <Composer onEditLast={() => { const m = [...(messages ?? [])].reverse().find((x) => x.fromMe && !x.deleted && x.text && !x.attachments.length && x.status !== 'failed'); if (m) { setEditing(m); setReplyTo(null); } }} onEmpty={setDraftEmpty} chat={sendChat.id === chat.id ? chat : { ...sendChat, translate: chat.translate }} onPickLang={() => setTrSheet(true)} placeholder={multi ? T('Nachricht über {0}', NETWORKS[sendChat.network].name) : undefined} draftId={chat.id} serverDraft={{ text: chat.draft ?? null, ts: chat.draftTs ?? null }} onInfo={flash} onResize={() => { const el = scroller.current; if (el && bottomRef.current) el.scrollTop = el.scrollHeight; }} disabled={!connected} replyTo={replyTo} editing={editing} inject={inject}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
           onSent={() => { setReplyTo(null); setEditing(null); }} onError={flash} />
       </div>

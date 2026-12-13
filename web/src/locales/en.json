@@ -1316,5 +1316,10 @@
  "An mich": "To me",
  "Alle Messenger": "All messengers",
  "Keine Nachrichten mit diesen Filtern.": "No messages with these filters.",
- "Wartet auf Verbindung …": "Waiting for connection …"
+ "Wartet auf Verbindung …": "Waiting for connection …",
+ "Tastaturkürzel": "Keyboard shortcuts",
+ "Voriger / nächster Chat": "Previous / next chat",
+ "Im leeren Eingabefeld: letzte eigene Nachricht bearbeiten": "In the empty input field: edit your last message",
+ "Senden / neue Zeile": "Send / new line",
+ "Schließen, Antworten abbrechen": "Close, cancel reply"
 }

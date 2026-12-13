@@ -149,6 +149,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     api.accounts().then((a) => { setAccounts(a); if (!a.some((x) => x.network !== 'notes')) setPanel('add'); });
     api.chats().then(async (cs) => {
       setChats(new Map(cs.map((c) => [c.id, c])));
+      setChatsLoaded(true);
       // Die obersten Chats schon vorladen, damit sie beim Antippen sofort da sind.
       // Was der gespeicherte Stand schon bis zur neuesten Nachricht kennt, nicht neu holen (beim Öffnen wird ohnehin abgeglichen).
       const known = snapshotLastTs(snap);
@@ -359,6 +360,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const [focus, setFocus] = useState<{ id: string; remoteId: string; n: number } | null>(null);
   const [gallery, setGallery] = useState<{ ids?: string[]; title: string; tab?: MediaKind } | null>(null);
   const [mine, setMine] = useState(false);
+  const [chatsLoaded, setChatsLoaded] = useState(() => !!snap?.chats.length);
   const openAt = useCallback(async (m: Pick<Message, 'id' | 'chatId' | 'ts' | 'remoteId'>) => {
     const rep = chats.get(m.chatId);
     const target = rep?.link ? [...chats.values()].filter((x) => x.link === rep.link).sort((a, b) => b.lastTs - a.lastTs)[0]?.id ?? m.chatId : m.chatId;
@@ -490,6 +492,42 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     return () => { document.removeEventListener('visibilitychange', clean); window.removeEventListener('focus', clean); };
   }, []);
 
+  // Tastaturkürzel (iPad mit Tastatur, Computer): ⌘K Suche, ⌘↑/⌘↓ (oder Alt) voriger/nächster Chat, Esc schließt
+  const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keysRef.current = (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      setPanel(null); setMine(false); setGallery(null);
+      // Ist die Chatliste gerade nicht zu sehen (schmaler Bildschirm, Chat offen), erst zurück zur Liste
+      if (active && !document.querySelector<HTMLElement>('.search input')?.offsetParent) { history.replaceState(null, '', location.pathname + location.search); setActive(null); }
+      let tries = 0;
+      const focusSearch = () => {
+        const el = document.querySelector<HTMLInputElement>('.search input');
+        if (el?.offsetParent) el.focus(); else if (tries++ < 15) setTimeout(focusSearch, 50);
+      };
+      setTimeout(focusSearch, 30);
+      return;
+    }
+    if ((mod || e.altKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      const list = sortedChats.filter((c) => !c.archived && c.lastTs > 0);
+      if (!list.length) return;
+      e.preventDefault();
+      const i = list.findIndex((c) => c.id === active);
+      const next = list[Math.max(0, Math.min(list.length - 1, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      // Im Chat: Adresse ersetzen statt neuen Verlaufseintrag (sonst führt „Zurück“ durch alle durchgeblätterten Chats)
+      if (next && next.id !== active) { if (active) { history.replaceState(null, '', '#chat=' + encodeURIComponent(next.id)); setActive(next.id); } else openChat(next.id); }
+      return;
+    }
+    if (e.key === 'Escape' && !e.defaultPrevented) {
+      if (document.querySelector('.overlay, .msg-menu, .ai-sheet')) return; // Menü/KI-Leiste schließen sich selbst
+      if (panel) { setPanel(null); return; }
+      if (gallery) { setGallery(null); return; }
+      if (mine) { setMine(false); return; }
+    }
+  };
+  useEffect(() => { const h = (e: KeyboardEvent) => keysRef.current(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
+
   const chat = active ? chats.get(active) ?? null : null;
   const account = chat ? accounts.find((a) => a.id === chat.accountId) : undefined;
   // „Notizen an mich“ ist intern ein eigenes Konto: in Listen, Filtern und Einstellungen nicht als Messenger zeigen
@@ -507,7 +545,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
         onAdd={() => setPanel('add')} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} onNew={() => setPanel('new')} online={online} problems={problems}
         onFixAccount={() => { setSettingsAt('konten'); setPanel('settings'); }} previewOf={previewOf}
         onChats={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) n.set(c.id, c); return n; })} onRemove={removeChats}
-        onOpenMessage={openAt} onMine={() => setMine(true)}
+        onOpenMessage={openAt} onMine={() => setMine(true)} loading={!chatsLoaded}
       />
       <main className="pane-chat">
         {chat ? (
