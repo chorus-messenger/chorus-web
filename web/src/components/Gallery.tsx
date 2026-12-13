@@ -14,10 +14,10 @@ const MONTH = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|www\.[^\s<]+[^\s<.,;:!?)\]'"])/g;
 
 /** Medien, Dateien, Links und Sprachnachrichten eines Chats (oder aller Chats) */
-export function Gallery({ chatIds, title, chats, onClose, onOpen }: {
-  chatIds?: string[]; title: string; chats: Map<string, Chat>; onClose: () => void; onOpen: (m: Message) => void;
+export function Gallery({ chatIds, title, chats, onClose, onOpen, tab: initialTab = 'media' }: {
+  tab?: MediaKind; chatIds?: string[]; title: string; chats: Map<string, Chat>; onClose: () => void; onOpen: (m: Message) => void;
 }) {
-  const [tab, setTab] = useState<MediaKind>('media');
+  const [tab, setTab] = useState<MediaKind>(initialTab);
   const [items, setItems] = useState<Message[] | null>(null);
   const [more, setMore] = useState(true);
   const [q, setQ] = useState('');

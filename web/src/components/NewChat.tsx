@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLab } from '../labs';
 import { api, serverText, type Account, type Chat } from '../api';
 import { NETWORKS } from '../util';
 import { Avatar } from './Rail';
@@ -12,6 +13,7 @@ const MAX_BULK = 50;
 export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
   chats: Chat[]; accounts: Account[]; onOpen: (id: string) => void; onClose: () => void; onFound: (cs: Chat[]) => void;
 }) {
+  const broadcastOn = useLab('broadcast');
   const [q, setQ] = useState('');
   // Massen-Nachricht: mehrere Empfänger auswählen, jeder bekommt die Nachricht einzeln über seinen Messenger
   const [bulk, setBulk] = useState(false);
@@ -64,7 +66,7 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Neue Nachricht')}>
         <header className="modal-head">
           <h2>{bulk ? T('Massen-Nachricht') : T('Neue Nachricht')}</h2>
-          <button className={`icon-btn${bulk ? ' on' : ''}`} onClick={() => { setBulk((v) => !v); setErr(''); }} aria-label={T('Massen-Nachricht')} title={T('Eine Nachricht einzeln an mehrere Kontakte')}><Icon name="megaphone" /></button>
+          {broadcastOn && <button className={`icon-btn${bulk ? ' on' : ''}`} onClick={() => { setBulk((v) => !v); setErr(''); }} aria-label={T('Massen-Nachricht')} title={T('Eine Nachricht einzeln an mehrere Kontakte')}><Icon name="megaphone" /></button>}
           <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
         </header>
         <div className="modal-body newchat">

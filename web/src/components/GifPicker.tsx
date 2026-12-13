@@ -75,7 +75,7 @@ export function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g
   );
 }
 
-function GifSetup({ cfg, onSaved }: { cfg: GifSettings; onSaved: (s: GifSettings) => void }) {
+export function GifSetup({ cfg, onSaved }: { cfg: GifSettings; onSaved: (s: GifSettings) => void }) {
   const [provider, setProvider] = useState(cfg.provider);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
