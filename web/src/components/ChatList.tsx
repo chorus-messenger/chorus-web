@@ -2,7 +2,8 @@ import { haptic } from '../haptics';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, serverText, type Account, type Chat, type Message, type Network } from '../api';
 import type { Filter } from '../App';
-import { NETWORKS, askMailDelete, dayLabel, listTime } from '../util';
+import { NETWORKS, dayLabel, listTime } from '../util';
+import { notice, undoable } from '../undo';
 import { Avatar } from './Rail';
 import { Icon } from './Icon';
 import { StatusIcon } from './Message';
@@ -13,7 +14,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
   onOpenMessage: (m: Message) => void; onGallery: () => void;
   chats: Chat[]; accounts: Account[]; filter: Filter; setFilter: (f: Filter) => void; active: string | null;
   onOpen: (id: string) => void; onAdd: () => void; onSettings: () => void; onNew: () => void; online: boolean; problems: Account[];
-  onFixAccount: () => void; previewOf: (m: Message) => string; onChats: (cs: Chat[]) => void; onRemove: (ids: string[]) => Promise<string>;
+  onFixAccount: () => void; previewOf: (m: Message) => string; onChats: (cs: Chat[]) => void; onRemove: (ids: string[]) => void;
 }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<Set<string> | null>(null);
@@ -91,14 +92,16 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
 
   // Aktionen für eine oder mehrere Chats
   const act = async (ids: string[], what: 'read' | 'unread' | 'archive' | 'unarchive' | 'mute' | 'unmute' | 'pin' | 'unpin' | 'delete'): Promise<boolean | void> => {
-    if (what === 'delete') {
-      const mail = ids.every((id) => chats.find((c) => c.id === id)?.network === 'email');
-      const n = ids.length;
-      if (!(mail && !askMailDelete()) && !confirm(mail ? (n > 1 ? T('{0} E-Mail-Unterhaltungen in den Papierkorb verschieben?', n) : T('Diese E-Mail-Unterhaltung in den Papierkorb verschieben?'))
-        : (n > 1 ? T('{0} Chats löschen?', n) : T('Chat löschen?')) + T(' Er verschwindet aus Chorus, auf dem Handy bleibt er erhalten.'))) return false;
-      setSel(null);
-      // Sofort weg, der Rest läuft im Hintergrund; bei Fehler kommt der Chat zurück
-      void onRemove(ids).then((err) => flash(err || (n > 1 ? T('{0} gelöscht', n) : T('Gelöscht'))));
+    // Löschen und Archivieren: sofort weg, unten „Rückgängig“ (undo.ts). Keine Rückfragen mehr.
+    if (what === 'delete') { setSel(null); onRemove(ids); return true; }
+    if (what === 'archive' || what === 'unarchive') {
+      const on = what === 'archive';
+      undoable(on ? (ids.length > 1 ? T('{0} Chats archiviert', ids.length) : T('Archiviert')) : (ids.length > 1 ? T('{0} Chats zurückgeholt', ids.length) : T('Aus dem Archiv geholt')), async () => {
+        const out: Chat[] = []; let err = '';
+        await Promise.all(ids.map((id) => api.patchChat(id, { archived: on }).then((c) => { out.push(c); }, (e: any) => { err = e?.message ?? T('Fehler'); })));
+        onChats(out);
+        if (err) notice(err);
+      }, { hide: ids });
       return true;
     }
     const out: Chat[] = [];
@@ -107,13 +110,11 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
       try {
         if (what === 'read') { await api.markRead(id); const c = chats.find((x) => x.id === id); if (c) out.push({ ...c, unread: 0 }); }
         else if (what === 'unread') out.push(await api.markUnread(id));
-        else out.push(await api.patchChat(id, what === 'archive' || what === 'unarchive' ? { archived: what === 'archive' } : what === 'mute' || what === 'unmute' ? { muted: what === 'mute' } : { pinned: what === 'pin' }));
+        else out.push(await api.patchChat(id, what === 'mute' || what === 'unmute' ? { muted: what === 'mute' } : { pinned: what === 'pin' }));
       } catch (e: any) { err = e?.message ?? T('Fehler'); }
     }));
     onChats(out);
     if (err) { flash(err); return; }
-    if (what === 'archive') flash(ids.length > 1 ? T('{0} Chats archiviert', ids.length) : T('Archiviert'));
-    if (what === 'unarchive') flash(ids.length > 1 ? T('{0} Chats zurückgeholt', ids.length) : T('Aus dem Archiv geholt'));
   };
 
   // Ausgewählte Absender-Zeilen stehen für alle ihre Betreffe
@@ -196,7 +197,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
         <header className="list-head select-head">
           <button className="icon-btn" onClick={done} aria-label={T('Fertig')}><Icon name="close" /></button>
           <h1>{sel.size ? T('{0} ausgewählt', sel.size) : T('Auswählen')}</h1>
-          <button className="btn small ghost" onClick={() => setSel(allSel ? new Set() : new Set(shown.map((c) => c.id)))}>{allSel ? 'Keine' : T('Alle')}</button>
+          <button className="btn small ghost" onClick={() => setSel(allSel ? new Set() : new Set(shown.map((c) => c.id)))}>{allSel ? T('Keine') : T('Alle')}</button>
         </header>
       ) : (
         <header className="list-head" ref={headRef}>
@@ -281,9 +282,9 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
             const run = async (w: Parameters<typeof act>[1]) => { if ((await act(selIds, w)) !== false) done(); };
             return <>
               <button disabled={dis} onClick={() => run(anyUnread ? 'read' : 'unread')}><Icon name={anyUnread ? 'checks' : 'dot'} size={20} />{anyUnread ? T('Gelesen') : T('Ungelesen')}</button>
-              <button disabled={dis} onClick={() => run(allArchived ? 'unarchive' : 'archive')}><Icon name="archive" size={20} />{allArchived ? T('Zurückholen') : 'Archivieren'}</button>
+              <button disabled={dis} onClick={() => run(allArchived ? 'unarchive' : 'archive')}><Icon name="archive" size={20} />{allArchived ? T('Zurückholen') : T('Archivieren')}</button>
               <button disabled={dis} onClick={() => run(allMuted ? 'unmute' : 'mute')}><Icon name={allMuted ? 'bell' : 'belloff'} size={20} />{allMuted ? T('Ton an') : T('Stumm')}</button>
-              <button disabled={dis} onClick={() => run(allPinned ? 'unpin' : 'pin')}><Icon name="pin" size={20} />{allPinned ? T('Lösen') : 'Anheften'}</button>
+              <button disabled={dis} onClick={() => run(allPinned ? 'unpin' : 'pin')}><Icon name="pin" size={20} />{allPinned ? T('Nicht mehr anheften') : T('Anheften')}</button>
               {selChats.length > 0 && <button onClick={() => run('delete')}><Icon name="trash" size={20} />{T('Löschen')}</button>}
             </>;
           })()}
@@ -321,7 +322,7 @@ const ChatListItem = memo(function ChatListItem({ c, active, selecting, selected
     <li>
       <SwipeRow disabled={selecting}
         left={{ icon: 'trash', label: T('Löschen'), color: 'var(--danger)', run: () => onAct(c.id, 'delete') }}
-        right={{ icon: 'archive', label: c.archived ? T('Zurückholen') : 'Archivieren', color: 'var(--ink-2)', run: () => onAct(c.id, c.archived ? 'unarchive' : 'archive') }}
+        right={{ icon: 'archive', label: c.archived ? T('Zurückholen') : T('Archivieren'), color: 'var(--ink-2)', run: () => onAct(c.id, c.archived ? 'unarchive' : 'archive') }}
         far={{ icon: c.unread ? 'checks' : 'dot', label: c.unread ? T('Gelesen') : T('Ungelesen'), color: 'var(--accent)', run: () => onAct(c.id, c.unread ? 'read' : 'unread') }}>
         <ChatRow c={c} active={active} selecting={selecting} selected={selected} onClick={() => onClick(c.id)} onLong={() => onLong(c.id)} />
       </SwipeRow>

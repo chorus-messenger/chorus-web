@@ -5,7 +5,8 @@ import { openFile, standalone } from './FileViewer';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, attachmentUrl, type Account, type Chat, type Message, type Planned } from '../api';
 import { WhenPicker, whenLabel } from './WhenPicker';
-import { NETWORKS, QUICK_REACTIONS, adjLang, askMailDelete, dayLabel } from '../util';
+import { NETWORKS, QUICK_REACTIONS, adjLang, dayLabel } from '../util';
+import { undoable, useUndoHidden } from '../undo';
 import { TranslateSheet } from './TranslateSheet';
 import { ChatThemeSheet } from './ChatThemeSheet';
 import { chatThemeStyle, loadChatTheme } from '../bubbles';
@@ -31,13 +32,16 @@ const TTLS: [number, string][] = [[0, T('Nie')], [3600, T('1 Std.')], [86400, T(
 
 /** „Englisch“ → „Englischen“ (aus dem Englischen) */
 
-export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove }: {
+export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove }: {
   chat: Chat; account?: Account; messages?: Message[]; onBack: () => void; loadOlder: () => Promise<boolean>;
   linked?: Chat[]; accounts?: Account[]; focus?: { id: string; remoteId: string; n: number } | null; planned?: Planned[];
   onGallery?: () => void; onOpenMessage?: (m: Message) => void; onRemove: () => void;
   onPatchChat: (p: Partial<Pick<Chat, 'pinned' | 'muted' | 'archived'>>) => Promise<void>; onChat: (c: Chat) => void;
 }) {
   const [contact, setContact] = useState(false);
+  // Nachrichten, deren Löschen noch rückgängig gemacht werden kann, schon ausblenden
+  const hiddenIds = useUndoHidden();
+  const messages = useMemo(() => hiddenIds.size && allMessages ? allMessages.filter((m) => !hiddenIds.has(m.id)) : allMessages, [allMessages, hiddenIds]);
   const scroller = useRef<HTMLDivElement>(null);
   // Kopf (+ Pin-Leiste) liegt glasig über der Liste; ihre Höhe wird als --top-h zum Abstand oben.
   const topRef = useRef<HTMLDivElement>(null);
@@ -173,7 +177,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
   const connected = sendAccount?.status.state === 'connected';
   const ids = useMemo(() => new Set(linked.map((c) => c.id)), [linked]);
   const mine = planned.filter((p) => ids.has(p.chatId));
-  const scheduled = mine.filter((p) => p.kind === 'send');
+  const scheduled = mine.filter((p) => p.kind === 'send' && !hiddenIds.has(p.id));
   const reminders = useMemo(() => new Map(mine.filter((p) => p.kind === 'remind' && p.messageId).map((p) => [p.messageId!, p.at])), [mine]);
   const [showPlanned, setShowPlanned] = useState(false);
   const [remindFor, setRemindFor] = useState<Message | null>(null);
@@ -370,45 +374,37 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
         </div>
         </button>
         <button className={`icon-btn ai-compose ${aiOpen ? 'on' : ''}`} onClick={() => setAiOpen((v) => !v)} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="robot" /></button>
-        {chat.network === 'email' && <>
-          <button className="icon-btn head-act" onClick={async () => { await onPatchChat({ archived: !chat.archived }); if (!chat.archived) onBack(); }} aria-label={chat.archived ? T('Aus dem Archiv holen') : T('Archivieren')} title={chat.archived ? T('Aus dem Archiv holen') : T('Archivieren')}><Icon name="archive" /></button>
-          <button className="icon-btn head-act" onClick={() => { if (askMailDelete() && !confirm(T('Alle E-Mails zu „{0}“ in den Papierkorb verschieben?', chat.title))) return; onRemove(); }} aria-label={T('E-Mails löschen')} title={T('E-Mails löschen')}><Icon name="trash" /></button>
-        </>}
         <div className="menu-wrap">
           <button className="icon-btn" onClick={() => setHeadMenu((v) => !v)} aria-label={T('Chat-Menü')}><Icon name="more" /></button>
           {headMenu && <div className="menu-catcher" onClick={() => setHeadMenu(false)} onTouchStart={() => setHeadMenu(false)} />}
           {headMenu && (
             <div className="menu right">
-              <button onClick={() => { setHeadMenu(false); onPatchChat({ pinned: !chat.pinned }); }}><Icon name="pin" size={18} />{chat.pinned ? T('Lösen') : 'Anheften'}</button>
-              <button onClick={() => { setHeadMenu(false); onPatchChat({ muted: !chat.muted }); }}><Icon name={chat.muted ? 'bell' : 'belloff'} size={18} />{chat.muted ? T('Ton an') : 'Stummschalten'}</button>
+              <button onClick={() => { setHeadMenu(false); onPatchChat({ pinned: !chat.pinned }); }}><Icon name="pin" size={18} />{chat.pinned ? T('Nicht mehr anheften') : T('Anheften')}</button>
+              <button onClick={() => { setHeadMenu(false); onPatchChat({ muted: !chat.muted }); }}><Icon name={chat.muted ? 'bell' : 'belloff'} size={18} />{chat.muted ? T('Ton an') : T('Stummschalten')}</button>
               {notes ? <>
                 <div className="menu-label">{T('Neue Notizen verschwinden nach')}</div>
                 <div className="menu-pills">
                   {TTLS.map(([sec, label]) => <button key={sec} className={`pill${ttl === sec ? ' on' : ''}`} onClick={() => { setTtl(sec); void api.setNotes(sec).then((r) => setTtl(r.ttl)).catch(() => {}); }}>{label}</button>)}
                 </div>
               </> : <>
-              <button onClick={() => { setHeadMenu(false); setContact(true); }}><Icon name="user" size={18} />{chat.kind === 'direct' ? 'Kontaktprofil' : 'Gruppeninfo'}</button>
+              <button onClick={() => { setHeadMenu(false); setContact(true); }}><Icon name="user" size={18} />{chat.kind === 'direct' ? T('Kontaktprofil') : T('Gruppeninfo')}</button>
               <button onClick={() => { setHeadMenu(false); setTrSheet(true); }}><Icon name="globe" size={18} />{tr?.on ? T('Übersetzung · {0}', tr.langName ?? 'an') : T('Live-Übersetzung')}</button>
               </>}
               <button onClick={() => { setHeadMenu(false); setThemeSheet(true); }}><Icon name="palette" size={18} />{T('Chat-Design')}</button>
               {onGallery && <button onClick={() => { setHeadMenu(false); onGallery(); }}><Icon name="gallery" size={18} />{T('Medien, Dateien & Links')}</button>}
-              <button onClick={() => { setHeadMenu(false); onPatchChat({ archived: !chat.archived }); }}><Icon name="archive" size={18} />{chat.archived ? T('Aus dem Archiv holen') : 'Archivieren'}</button>
-              {chat.network === 'email' && <button onClick={async () => {
-                setHeadMenu(false);
-                if (askMailDelete() && !confirm(T('Alle E-Mails zu „{0}“ in den Papierkorb verschieben?', chat.title))) return;
-                onRemove();
-              }}><Icon name="trash" size={18} />{T('E-Mails löschen')}</button>}
+              <button onClick={() => { setHeadMenu(false); const on = !chat.archived; if (on) onBack(); undoable(on ? T('Archiviert') : T('Aus dem Archiv geholt'), () => onPatchChat({ archived: on }), { hide: on ? [chat.id] : [] }); }}><Icon name="archive" size={18} />{chat.archived ? T('Aus dem Archiv holen') : T('Archivieren')}</button>
               <a href={`/api/export?chat=${encodeURIComponent(chat.id)}`} download onClick={() => { setHeadMenu(false); flash(T('Export wird erstellt, der Download startet gleich …')); }}><Icon name="download" size={18} />{T('Chat herunterladen')}</a>
+              {!notes && <button className="danger" onClick={() => { setHeadMenu(false); onRemove(); }}><Icon name="trash" size={18} />{T('Chat löschen')}</button>}
             </div>
           )}
         </div>
       </header>
 
       {pin && (
-        <button className="pin-bar" onClick={openPin} aria-label={T('Zur angepinnten Nachricht springen')}>
+        <button className="pin-bar" onClick={openPin} aria-label={T('Zur angehefteten Nachricht springen')}>
           <Icon name="pin" size={16} />
           <span className="pin-bar-main">
-            <b>{pins.length > 1 ? T('Angepinnt {0}/{1}', (pinIdx % pins.length) + 1, pins.length) : T('Angepinnt')}</b>
+            <b>{pins.length > 1 ? T('Angeheftet {0}/{1}', (pinIdx % pins.length) + 1, pins.length) : T('Angeheftet')}</b>
             <span>{previewOf(pin) || ' '}</span>
           </span>
         </button>
@@ -458,7 +454,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
               <div key={p.id} className={`planned-item ${p.error ? 'err' : ''}`}>
                 <span className="planned-text"><b>{p.error ? T('Nicht gesendet') : whenLabel(p.at)}{multi ? ` · ${NETWORKS[netOf.get(p.chatId) ?? 'demo'].name}` : ''}{p.translate ? ' · 🌐' : ''}</b>{p.text}</span>
                 <button className="btn small ghost" onClick={() => guard(() => api.planNow(p.id))}>{T('Jetzt senden')}</button>
-                <button className="icon-btn small" onClick={() => guard(() => api.unplan(p.id))} aria-label={T('Löschen')}><Icon name="trash" size={16} /></button>
+                <button className="icon-btn small" onClick={() => undoable(T('Geplante Nachricht gelöscht'), () => api.unplan(p.id), { hide: [p.id], onError: flash })} aria-label={T('Löschen')}><Icon name="trash" size={16} /></button>
               </div>
             ))}
           </div>
@@ -480,7 +476,7 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
                 <div className="menu-note">{T('Nicht gesendet')}{menu.m.error ? `: ${menu.m.error}` : '.'}</div>
                 {menu.m.remoteId.startsWith('local-') && <button onClick={() => { const m = menu.m; setMenu(null); guard(() => api.retry(m.id)); }}><Icon name="refresh" size={18} />{T('Erneut senden')}</button>}
                 {menu.m.text && <button onClick={() => { navigator.clipboard?.writeText(menu.m.text); setMenu(null); flash(T('Kopiert')); }}><Icon name="copy" size={18} />{T('Text kopieren')}</button>}
-                <button className="danger" onClick={() => { const m = menu.m; setMenu(null); guard(() => m.remoteId.startsWith('local-') ? api.discard(m.id) : api.remove(m.id, false)); }}><Icon name="trash" size={18} />{T('Löschen')}</button>
+                <button className="danger" onClick={() => { const m = menu.m; setMenu(null); undoable(T('Nachricht gelöscht'), () => m.remoteId.startsWith('local-') ? api.discard(m.id) : api.remove(m.id, false), { hide: [m.id], onError: flash }); }}><Icon name="trash" size={18} />{T('Löschen')}</button>
               </div>
             ) : menu.picker ? (
               <EmojiPicker only={allowedCache.get(menu.m.chatId) ?? undefined} onPick={(e) => { react(menu.m, e); setMenu(null); }} />
@@ -496,25 +492,25 @@ export function ChatView({ chat, account, messages, onBack, loadOlder, onPatchCh
                 <button onClick={() => { setReplyTo(menu.m); setEditing(null); setMenu(null); }}><Icon name="reply" size={18} />{T('Antworten')}</button>
                 {!menu.m.deleted && (menu.m.text || menu.m.attachments.length > 0) && <button onClick={() => { setForward(menu.m); setMenu(null); }}><Icon name="forward" size={18} />{T('Weiterleiten')}</button>}
                 {reminders.has(menu.m.id)
-                  ? <button onClick={() => { const m = menu.m; setMenu(null); const p = mine.find((x) => x.kind === 'remind' && x.messageId === m.id); if (p) guard(async () => { await api.unplan(p.id); flash(T('Erinnerung gelöscht')); }); }}><Icon name="alarm" size={18} />{T('Erinnerung löschen')}</button>
+                  ? <button onClick={() => { const m = menu.m; setMenu(null); const p = mine.find((x) => x.kind === 'remind' && x.messageId === m.id); if (p) undoable(T('Erinnerung gelöscht'), () => api.unplan(p.id), { onError: flash }); }}><Icon name="alarm" size={18} />{T('Erinnerung löschen')}</button>
                   : <button onClick={() => { setRemindFor(menu.m); setMenu(null); }}><Icon name="alarm" size={18} />{T('Erinnern …')}</button>}
-                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); guard(async () => { await api.mark(m.id, { pinned: !m.pinnedAt }); if (!m.pinnedAt) setPinIdx(0); flash(m.pinnedAt ? T('Nicht mehr angepinnt') : T('Oben angepinnt')); }); }}><Icon name="pin" size={18} />{menu.m.pinnedAt ? T('Nicht mehr anpinnen') : T('Anpinnen')}</button>}
-                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); guard(async () => { await api.mark(m.id, { starred: !m.starred }); flash(m.starred ? T('Lesezeichen entfernt') : T('Gemerkt')); }); }}><Icon name="star" size={18} />{menu.m.starred ? T('Nicht mehr merken') : T('Merken')}</button>}
+                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); guard(async () => { await api.mark(m.id, { pinned: !m.pinnedAt }); if (!m.pinnedAt) setPinIdx(0); flash(m.pinnedAt ? T('Nicht mehr angeheftet') : T('Oben angeheftet')); }); }}><Icon name="pin" size={18} />{menu.m.pinnedAt ? T('Nicht mehr anheften') : T('Anheften')}</button>}
+                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); guard(async () => { await api.mark(m.id, { starred: !m.starred }); flash(m.starred ? T('Nicht mehr gemerkt') : T('Gemerkt')); }); }}><Icon name="star" size={18} />{menu.m.starred ? T('Nicht mehr merken') : T('Merken')}</button>}
                 {ai?.features.text && !menu.m.deleted && !menu.m.translation && (menu.m.text || menu.m.transcript) && <button onClick={() => { const m = menu.m; setMenu(null); flash(T('Wird übersetzt …')); api.ai.translateOne(m.id).then((r) => { if (r.already) flash(T('Die Nachricht ist schon Deutsch.')); }).catch((e: any) => flash(e.message ?? T('Fehler'))); }}><Icon name="globe" size={18} />{T('Übersetzen')}</button>}
                 {ai?.features.text && !menu.m.deleted && (menu.m.text || menu.m.transcript) && <button onClick={() => { setOrganizeFor(menu.m); setMenu(null); }}><Icon name="sparkle" size={18} />{T('Termin, Aufgabe, Einkauf …')}</button>}
                 {menu.m.text && <button onClick={() => { navigator.clipboard?.writeText(menu.m.text); setMenu(null); flash(T('Kopiert')); }}><Icon name="copy" size={18} />{T('Text kopieren')}</button>}
                 {menu.m.attachments.map((a, i) => standalone || !['image', 'sticker', 'video'].includes(a.kind)
                   // Als Home-Bildschirm-App führt ein Download-Link auf eine Seite ohne Rückweg: in der eigenen Vorschau öffnen
                   ? <button key={i} onClick={() => { const m = menu.m; setMenu(null); openFile(m, i); }}><Icon name="share" size={18} />{a.kind === 'file' ? T('Öffnen / Teilen') : T('Teilen / Sichern')}{menu.m.attachments.length > 1 ? ` (${a.name})` : ''}</button>
-                  : <a key={i} href={attachmentUrl(menu.m, i, true)} download={a.name} onClick={() => setMenu(null)}><Icon name="download" size={18} />{a.kind === 'image' ? T('Bild speichern') : 'Herunterladen'}</a>
+                  : <a key={i} href={attachmentUrl(menu.m, i, true)} download={a.name} onClick={() => setMenu(null)}><Icon name="download" size={18} />{a.kind === 'image' ? T('Bild speichern') : T('Herunterladen')}</a>
                 )}
                 {!menu.m.deleted && menu.m.attachments.flatMap((a, i) => targetsFor(storage, a).map((t) => (
                   <button key={`${t}${i}`} onClick={() => { const m = menu.m; setMenu(null); if (t === 'nextcloud') { openSaveAs(m, i); return; } flash(T('Wird gespeichert …')); saveAttachment(m, i, t).then(flash, (e: any) => flash(e.message ?? T('Fehler'))); }}>
                     <Icon name={t === 'nextcloud' ? 'folder' : 'cloud'} size={18} />{t === 'nextcloud' ? T('In Nextcloud speichern …') : TARGET_LABEL[t]}{menu.m.attachments.length > 1 ? ` (${a.name})` : ''}</button>
                 )))}
                 {menu.m.fromMe && menu.m.text && !menu.m.attachments.length && <button onClick={() => { setEditing(menu.m); setReplyTo(null); setMenu(null); }}><Icon name="edit" size={18} />{T('Bearbeiten')}</button>}
-                {menu.m.fromMe && <button className="danger" onClick={() => { const m = menu.m; setMenu(null); if (confirm(T('Für alle löschen?'))) guard(() => api.remove(m.id, true)); }}><Icon name="trash" size={18} />{T('Für alle löschen')}</button>}
-                <button className="danger" onClick={() => { const m = menu.m; setMenu(null); guard(() => api.remove(m.id, false)); }}><Icon name="trash" size={18} />{T('Für mich löschen')}</button>
+                {menu.m.fromMe && <button className="danger" onClick={() => { const m = menu.m; setMenu(null); undoable(T('Für alle gelöscht'), () => api.remove(m.id, true), { hide: [m.id], onError: flash }); }}><Icon name="trash" size={18} />{T('Für alle löschen')}</button>}
+                <button className="danger" onClick={() => { const m = menu.m; setMenu(null); undoable(T('Nachricht gelöscht'), () => api.remove(m.id, false), { hide: [m.id], onError: flash }); }}><Icon name="trash" size={18} />{T('Für mich löschen')}</button>
               </div>
             </>)}
           </div>

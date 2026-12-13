@@ -169,7 +169,7 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
             ? <button className="edited-btn" onClick={(e) => { e.stopPropagation(); setShowHist((v) => !v); }} title={T('Frühere Fassungen zeigen')}>{T('bearbeitet')}</button>
             : <span>{T('bearbeitet')}</span>)}
           {last.expiresAt && <span className="expiry" title={T('Verschwindet von selbst')}>⏳ {leftText(last.expiresAt)}</span>}
-          {m.pinnedAt && <span className="mark-tag" title={T('Angepinnt')}><Icon name="pin" size={12} /></span>}
+          {m.pinnedAt && <span className="mark-tag" title={T('Angeheftet')}><Icon name="pin" size={12} /></span>}
           {m.starred && <span className="mark-tag" title={T('Gemerkt')}><Icon name="star" size={12} /></span>}
           <span>{msgTime(last.ts)}</span>
           {last.fromMe && (last.status === 'failed'
