@@ -297,7 +297,7 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 
 /* ---------- Kontextmenü ---------- */
 .overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.08); }
-.msg-menu { background: var(--bg); border-radius: 18px; box-shadow: var(--shadow); padding: 6px; width: 300px; animation: pop .12s ease-out; }
+.msg-menu { background: var(--bg); border-radius: 18px; box-shadow: var(--shadow); padding: 6px; width: 300px; max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; animation: pop .12s ease-out; }
 @keyframes pop { from { transform: scale(.96); opacity: 0; } }
 .quick-reactions { display: flex; justify-content: space-between; padding: 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .quick-reactions button { font-size: 26px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; transition: transform .1s; }
