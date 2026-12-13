@@ -45,6 +45,8 @@ export interface Attachment {
   gif?: boolean;
 }
 export interface GifItem { id: string; title: string; preview: string; width: number; height: number }
+/** Filter der Nachrichtensuche */
+export interface SearchFilter { net?: Network; after?: number; from?: 'me' | 'them'; kind?: 'media' | 'files' | 'voice' | 'links' }
 export interface GifSettings { enabled: boolean; provider: 'giphy' | 'klipy'; own: boolean; server: boolean }
 export interface Reaction { emoji: string; senderId: string; senderName?: string; fromMe: boolean }
 export interface Message {
@@ -309,7 +311,8 @@ export const api = {
   broadcastJob: () => req<BroadcastJob | null>('GET', '/api/broadcast'),
   stats: (year: number | 'all') => req<Stats>('GET', `/api/stats?year=${year}&tz=${new Date().getTimezoneOffset()}`),
   startChat: (accountId: string, phone: string) => req<Chat>('POST', `/api/accounts/${accountId}/start-chat`, { phone }),
-  search: (q: string, chats?: string[]) => req<Message[]>('GET', `/api/search?q=${encodeURIComponent(q)}${chats ? `&chats=${chats.map(enc).join(',')}` : ''}`),
+  search: (q: string, chats?: string[], f: SearchFilter = {}) => req<Message[]>('GET', `/api/search?q=${encodeURIComponent(q)}${chats ? `&chats=${chats.map(enc).join(',')}` : ''}${
+    f.net ? `&net=${f.net}` : ''}${f.after ? `&after=${f.after}` : ''}${f.from ? `&from=${f.from}` : ''}${f.kind ? `&kind=${f.kind}` : ''}`),
 
   ai: {
     settings: () => req<AiSettings>('GET', '/api/ai/settings'),
