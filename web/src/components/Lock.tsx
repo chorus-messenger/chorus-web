@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { disableFaceId, faceIdEnabled, unlockWithFaceId } from '../faceid';
 import { api, type PublicProfile, type ServerState } from '../api';
 import { deriveKey, keyStore, lastProfile, newSalt, trustStore } from '../keys';
 import { Avatar } from './Rail';
@@ -34,6 +35,27 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
   const [saved, setSaved] = useState(false);
   const [useSaved, setUseSaved] = useState(!!savedKey && savedKey.profileId === initial?.id);
 
+  // Face ID / Touch ID (Passkey): für dieses Profil auf diesem Gerät eingerichtet?
+  const [faceOn, setFaceOn] = useState(false);
+  const [faceKey, setFaceKey] = useState<string | null>(null);
+  useEffect(() => { setFaceKey(null); if (profile) void faceIdEnabled(profile.id).then(setFaceOn); else setFaceOn(false); }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keyless = useSaved || !!faceKey; // Passwort nicht nötig (gespeicherter Schlüssel bzw. Face ID)
+  const faceUnlock = async () => {
+    if (!profile) return;
+    setErr(''); setBusy(true);
+    let key: string;
+    try { key = await unlockWithFaceId(profile.id); }
+    catch (e: any) { setBusy(false); if (e?.name !== 'NotAllowedError') setErr(T('Face ID hat nicht geklappt. Bitte mit Passwort entsperren.')); return; }
+    try {
+      const r = await api.unlock(profile.id, key, undefined, true);
+      trustStore.set(profile.id, r.trust); lastProfile.set(profile.id); onDone();
+    } catch (e: any) {
+      if (e.status === 401 && e.data?.need2fa) { setFaceKey(key); setErr(''); }
+      else if (e.status === 401) { await disableFaceId(profile.id); setFaceOn(false); setErr(T('Das Passwort wurde inzwischen geändert. Bitte mit Passwort entsperren und Face ID neu einschalten.')); }
+      else setErr(e.message ?? String(e));
+    } finally { setBusy(false); }
+  };
+
   const needOtp = mode === 'unlock' && !!profile?.totp;
   const needInvite = mode === 'setup' && !!profile?.invite;
 
@@ -65,11 +87,12 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
         if (params.has('invite')) history.replaceState(null, '', '/');
         setRecovery(r.recoveryCode);
       } else if (mode === 'unlock' && profile) {
-        const key = useSaved && savedKey ? savedKey.key : await deriveKey(pw, profile.kdf!.salt, profile.kdf!.iterations);
-        const r = await api.unlock(profile.id, key, needOtp ? otp.replace(/\s/g, '') : undefined, remember);
+        const key = faceKey ?? (useSaved && savedKey ? savedKey.key : await deriveKey(pw, profile.kdf!.salt, profile.kdf!.iterations));
+        const r = await api.unlock(profile.id, key, needOtp ? otp.replace(/\s/g, '') : undefined, faceKey ? true : remember);
         trustStore.set(profile.id, r.trust);
         lastProfile.set(profile.id);
-        if (remember) await keyStore.set(profile.id, key); else await keyStore.clear(profile.id);
+        // Mit Face ID bleibt der Schlüssel versiegelt; nur ohne Face ID „angemeldet bleiben“ wie bisher
+        if (!faceKey && !faceOn) { if (remember) await keyStore.set(profile.id, key); else await keyStore.clear(profile.id); }
         onDone();
       } else if (mode === 'recover' && profile) {
         const salt = newSalt();
@@ -149,7 +172,7 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
         {mode === 'unlock' && <>
           {switcher}
           <h1>{profiles.length > 1 && profile ? T('Hallo {0}', profile.name) : T('Entsperren')}</h1>
-          <p>{useSaved ? T('Gib den Code aus deiner Authenticator-App ein.') : needOtp ? T('Gib dein Passwort und den Code aus deiner Authenticator-App ein.') : T('Gib dein Passwort ein.')}</p>
+          <p>{keyless ? T('Gib den Code aus deiner Authenticator-App ein.') : needOtp ? T('Gib dein Passwort und den Code aus deiner Authenticator-App ein.') : T('Gib dein Passwort ein.')}</p>
         </>}
         {mode === 'recover' && <>
           {switcher}
@@ -158,16 +181,17 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
           <input className="input" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
         </>}
         {profile && <input type="text" name="username" autoComplete="username" value={profile.name} readOnly hidden />}
-        {!(mode === 'unlock' && useSaved) && <input className="input" type="password" placeholder={mode === 'unlock' ? T('Passwort') : T('Neues Passwort')} value={pw}
+        {mode === 'unlock' && faceOn && !keyless && <button type="button" className="btn wide faceid-btn" disabled={busy} onClick={faceUnlock}>🔐 {T('Mit Face ID / Touch ID entsperren')}</button>}
+        {!(mode === 'unlock' && keyless) && <input className="input" type="password" placeholder={mode === 'unlock' ? T('Passwort') : T('Neues Passwort')} value={pw}
           onChange={(e) => setPw(e.target.value)} autoFocus={mode === 'unlock' || (mode === 'setup' && !first && !needInvite)} autoComplete={mode === 'unlock' ? 'current-password' : 'new-password'} />}
         {(mode === 'setup' || mode === 'recover') && <input className="input" type="password" placeholder={T('Passwort wiederholen')} value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />}
         {needOtp && <input className="input otp-input" inputMode="numeric" pattern="[0-9 ]*" maxLength={7} placeholder={T('Code (6 Ziffern)')}
-          value={otp} onChange={(e) => setOtp(e.target.value)} autoComplete="one-time-code" autoFocus={useSaved} />}
-        {!(mode === 'unlock' && useSaved) && <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {needOtp ? T('Diesem Gerät 30 Tage vertrauen') : T('Auf diesem Gerät angemeldet bleiben')}</label>}
+          value={otp} onChange={(e) => setOtp(e.target.value)} autoComplete="one-time-code" autoFocus={keyless} />}
+        {!(mode === 'unlock' && keyless) && !(mode === 'unlock' && faceOn) && <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {needOtp ? T('Diesem Gerät 30 Tage vertrauen') : T('Auf diesem Gerät angemeldet bleiben')}</label>}
         {err && <div className="error">{err}</div>}
         <button className="btn primary wide" disabled={busy}>{busy ? T('Einen Moment …') : mode === 'setup' ? (first ? 'Einrichten' : T('Passwort festlegen')) : mode === 'unlock' ? T('Entsperren') : T('Zurücksetzen')}</button>
         {mode === 'unlock' && useSaved && profile && <button type="button" className="link" onClick={async () => { await keyStore.clear(profile.id); setUseSaved(false); setErr(''); }}>{T('Mit Passwort anmelden')}</button>}
-        {mode === 'unlock' && !useSaved && <button type="button" className="link" onClick={() => { setMode('recover'); setErr(''); }}>{profile?.totp ? T('Passwort oder Handy verloren?') : T('Passwort vergessen?')}</button>}
+        {mode === 'unlock' && !keyless && <button type="button" className="link" onClick={() => { setMode('recover'); setErr(''); }}>{profile?.totp ? T('Passwort oder Handy verloren?') : T('Passwort vergessen?')}</button>}
         {mode === 'recover' && <button type="button" className="link" onClick={() => { setMode('unlock'); setErr(''); }}>{T('Zurück')}</button>}
       </form>
     </div>

@@ -21,6 +21,7 @@ import { loadAccent } from '../bubbles';
 import { useExit } from '../useExit';
 import { T, LANGS, lang, langChoice, locale, setLangChoice } from '../i18n';
 import { GifSetup } from './GifPicker';
+import { disableFaceId, enableFaceId, faceIdEnabled, faceIdSupported } from '../faceid';
 import { LABS, labOn, setLab, type Lab } from '../labs';
 import type { GifSettings } from '../api';
 
@@ -113,6 +114,7 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
       const key = await deriveKey(pw.a, salt, 600_000);
       await api.changePassword(salt, key, oldKey);
       if (await keyStore.get(pid)) await keyStore.set(pid, key);
+      if (await faceIdEnabled(pid)) await enableFaceId(pid, me.name, key).catch(() => disableFaceId(pid)); // mit dem neuen Schlüssel neu versiegeln
       setPw({ old: '', a: '', b: '', msg: T('Passwort geändert. Andere Geräte müssen sich neu anmelden.') });
     } catch (err: any) {
       setPw((x) => ({ ...x, msg: err?.message || String(err) }));
@@ -184,6 +186,7 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
       );
       case 'security': return (
         <>
+          <FaceIdSection pid={pid} name={me.name} />
           <p className="ios-caption">{T('Zwei-Faktor')}</p>
           <div className="ios-card pad"><TwoFactor enabled={me.totp} profileId={pid} /></div>
           <p className="ios-caption">{T('Neustart des Servers')}</p>
@@ -482,4 +485,52 @@ function StealthToggle() {
       <span><b>{T('Unsichtbar lesen')}</b><small>{T('Chorus schickt keine Lesebestätigungen (blaue Haken). Gilt für alle Chats; für einzelne Chats geht es im Chat-Menü. Was du am Handy liest, meldet das Handy weiterhin.')}</small></span>
     </label>
   );
+}
+
+/** Face ID / Touch ID statt Passwort (Passkey mit PRF, nur dieses Gerät) */
+function FaceIdSection({ pid, name }: { pid: string; name: string }) {
+  const [ok, setOk] = useState<boolean | null>(null);
+  const [on, setOn] = useState(false);
+  const [pw, setPw] = useState('');
+  const [needPw, setNeedPw] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { void faceIdSupported().then(setOk); void faceIdEnabled(pid).then(setOn); }, [pid]);
+  if (!ok) return null;
+  const turnOn = async () => {
+    setBusy(true); setMsg('');
+    try {
+      let key = await keyStore.get(pid);
+      if (!key) {
+        if (!pw) { setNeedPw(true); return; }
+        const kdf = (await api.state()).profiles.find((p) => p.id === pid)?.kdf;
+        if (!kdf) throw new Error(T('Profil nicht gefunden'));
+        key = await deriveKey(pw, kdf.salt, kdf.iterations);
+        await api.unlock(pid, key, undefined, true).catch((e: any) => { if (e.status === 401 && !e.data?.need2fa) throw new Error(T('Passwort stimmt nicht.')); });
+      }
+      await enableFaceId(pid, name, key);
+      await keyStore.clear(pid); // ab jetzt nur noch mit Face ID (oder Passwort)
+      clearSnapshot();
+      setOn(true); setNeedPw(false); setPw('');
+      setMsg(T('Eingeschaltet. Beim nächsten Öffnen entsperrst du Chorus mit Face ID bzw. Touch ID.'));
+    } catch (e: any) {
+      setMsg(e.message === 'kein-prf' ? T('Dieses Gerät kann das hier noch nicht (nötig: iPhone/iPad ab iOS 18, aktuelles Safari oder Chrome).')
+        : e.message === 'abgebrochen' ? T('Abgebrochen.') : e.message ?? String(e));
+    } finally { setBusy(false); }
+  };
+  const turnOff = async () => { await disableFaceId(pid); setOn(false); setMsg(T('Ausgeschaltet. Beim nächsten Öffnen brauchst du wieder dein Passwort.')); };
+  return (<>
+    <p className="ios-caption">{T('Face ID / Touch ID')}</p>
+    <div className="ios-card pad stack">
+      <label className="toggle">
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void (e.target.checked ? turnOn() : turnOff())} />
+        <span><b>{T('Mit Face ID / Touch ID entsperren')}</b><small>{T('Statt des Passworts. Der Schlüssel liegt dann nur versiegelt auf diesem Gerät, „angemeldet bleiben“ ohne Abfrage entfällt hier.')}</small></span>
+      </label>
+      {needPw && !on && <form className="row gap" onSubmit={(e) => { e.preventDefault(); void turnOn(); }}>
+        <input className="input grow" type="password" autoComplete="current-password" placeholder={T('Passwort zur Bestätigung')} value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
+        <button className="btn primary" disabled={busy || !pw}>{T('Weiter')}</button>
+      </form>}
+      {msg && <small className="muted">{msg}</small>}
+    </div>
+  </>);
 }
