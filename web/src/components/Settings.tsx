@@ -172,6 +172,14 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
             <a className="ios-row" href={`https://github.com/chorus-messenger/chorus-web/releases`} target="_blank" rel="noreferrer"><span className="ios-row-main"><span className="ios-row-text"><span className="ios-title">{T('Neuigkeiten')}</span></span><Icon name="chevron" size={18} /></span></a>
           </div>
           <p className="ios-foot" style={{ marginTop: -14 }}>{T('Freie Software unter der AGPL-3.0.')}</p>
+          <p className="ios-caption">{T('Tastaturkürzel')}</p>
+          <div className="ios-card pad keys-help">
+            <span><kbd>⌘</kbd> <kbd>K</kbd></span><span>{T('Suchen')}</span>
+            <span><kbd>⌘</kbd> <kbd>↑</kbd> / <kbd>↓</kbd></span><span>{T('Voriger / nächster Chat')}</span>
+            <span><kbd>↑</kbd></span><span>{T('Im leeren Eingabefeld: letzte eigene Nachricht bearbeiten')}</span>
+            <span><kbd>↵</kbd> / <kbd>⇧</kbd> <kbd>↵</kbd></span><span>{T('Senden / neue Zeile')}</span>
+            <span><kbd>Esc</kbd></span><span>{T('Schließen, Antworten abbrechen')}</span>
+          </div>
         </>
       );
       case 'security': return (

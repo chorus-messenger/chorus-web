@@ -1496,3 +1496,22 @@ html.font-scaled .composer textarea { font-size: max(16px, calc(15px * var(--fon
 /* Offline geschrieben: wartet auf Netz */
 .msg.pending.offline .bubble { opacity: .75; }
 .msg.pending.offline .pending-meta { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Datum klebt oben, solange man in diesem Tag scrollt (unter dem glasigen Kopf) */
+.messages .day { position: sticky; top: calc(var(--top-h, 0px) + 6px); z-index: 3; pointer-events: none; }
+.messages .day span { box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+
+/* Ladeskelette statt „Lade …“ */
+@keyframes skel { 0% { opacity: .55; } 50% { opacity: .9; } 100% { opacity: .55; } }
+.skel-chat { display: flex; flex-direction: column; gap: 10px; padding: 16px 12px; }
+.skel-chat i { display: block; height: 38px; border-radius: 18px; background: var(--bubble-in); animation: skel 1.4s ease-in-out infinite; }
+.skel-chat i.out { align-self: flex-end; background: color-mix(in srgb, var(--bubble-out) 35%, var(--bg-3)); }
+.skel-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.skel-row b { width: 52px; height: 52px; border-radius: 50%; background: var(--bg-3); flex: none; animation: skel 1.4s ease-in-out infinite; }
+.skel-row span { flex: 1; display: grid; gap: 8px; }
+.skel-row span i { display: block; height: 12px; border-radius: 6px; background: var(--bg-3); animation: skel 1.4s ease-in-out infinite; }
+.skel-row span i:first-child { width: 45%; height: 14px; }
+.skel-row span i:last-child { width: 80%; }
+@media (prefers-reduced-motion: reduce) { .skel-chat i, .skel-row b, .skel-row span i { animation: none; } }
+.keys-help { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; font-size: 14px; }
+.keys-help kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg-2); font: 600 12px/1.6 system-ui, sans-serif; text-align: center; }
