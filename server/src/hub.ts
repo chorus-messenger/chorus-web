@@ -32,7 +32,7 @@ export interface BroadcastJob { id: string; total: number; done: number; failed:
 export { fixKind } from './kinds.js';
 import { fixKind, sniffKind } from './kinds.js';
 import { imageSize } from './imagesize.js';
-import { thumbnail } from './thumbs.js';
+import { averageColor, thumbnail } from './thumbs.js';
 import { findMentions } from './mentions.js';
 
 /** Bildgröße nachtragen, wenn der Messenger keine geliefert hat: so kann die Oberfläche den Platz freihalten */
@@ -587,6 +587,21 @@ export class Hub {
     if (!isVideo && !isImage) return;
     const t = await thumbnail(`pre:${a.fileId}`, isVideo ? 'video' : 'image', async () => data);
     if (t) this.store.storeThumb(a.fileId, t);
+    await this.notePlaceholder(id, i, t ?? (isImage ? data : null));
+  }
+
+  /** Platzhalterfarbe am Anhang merken und die Nachricht live aktualisieren */
+  async notePlaceholder(id: string, i: number, img: Buffer | null) {
+    if (!img) return;
+    const cur = this.store.getMessage(id);
+    if (!cur?.attachments[i] || cur.attachments[i].ph) return;
+    const ph = await averageColor(img);
+    if (!ph) return;
+    const fresh = this.store.getMessage(id);
+    if (!fresh?.attachments[i]) return;
+    const attachments = fresh.attachments.map((x, k) => (k === i ? { ...x, ph } : x));
+    const msg = this.store.patchMessage(id, { attachments });
+    if (msg) this.emit({ type: 'message', message: msg });
   }
 
   async attachmentData(msg: Message, index: number): Promise<Buffer> {

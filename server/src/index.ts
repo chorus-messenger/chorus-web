@@ -8,7 +8,7 @@ import websocket from '@fastify/websocket';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
-import { fitJpeg, squareJpeg, thumbnail } from './thumbs.js';
+import { fitJpeg, squareJpeg, thumbMime, thumbnail } from './thumbs.js';
 import { emojiCache } from './emoji.js';
 import { reSanitizeMailHtml } from './mailtext.js';
 import fastifyStatic from '@fastify/static';
@@ -1273,7 +1273,7 @@ async function serveAttachment(req: FastifyRequest, reply: FastifyReply, id: str
   if (!msg || !att) return reply.code(404).send({ error: 'Nicht gefunden' });
   // Gespeicherte Vorschau: sofort, ohne das (oft mehrere MB große) Original zu entschlüsseln
   const savedThumb = q.thumb === '1' && att.fileId ? h.store.readThumb(att.fileId) : null;
-  if (savedThumb) return reply.header('Content-Type', 'image/jpeg').header('Cache-Control', 'private, max-age=31536000, immutable').send(savedThumb);
+  if (savedThumb) return reply.header('Content-Type', thumbMime(savedThumb)).header('Cache-Control', 'private, max-age=31536000, immutable').send(savedThumb);
   let data: Buffer;
   try { data = await h.attachmentData(msg, i); }
   catch (e: any) {
@@ -1289,8 +1289,9 @@ async function serveAttachment(req: FastifyRequest, reply: FastifyReply, id: str
     if (t) {
       const fid = h.store.getMessage(id)?.attachments[i]?.fileId;
       if (fid) { try { h.store.storeThumb(fid, t); } catch (e: any) { req.log.warn({ err: e?.message }, 'Vorschau nicht gespeichert'); } }
+      void h.notePlaceholder(id, i, t);
     }
-    if (t) return reply.header('Content-Type', 'image/jpeg').header('Cache-Control', 'private, max-age=31536000, immutable').send(t);
+    if (t) return reply.header('Content-Type', thumbMime(t)).header('Cache-Control', 'private, max-age=31536000, immutable').send(t);
     if (isVideo) return reply.code(404).send({ error: 'Keine Vorschau' });
   }
   if ((q.play === '1' || q.play === '2') && (/ogg|opus|webm|amr|3gpp/i.test(att.mime) || ((att.kind === 'voice' || att.kind === 'audio') && !/mpeg|mp4|aac|m4a|wav/i.test(att.mime)))) {

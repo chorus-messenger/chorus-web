@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** Kleine Vorschaubilder für Fotos und Videos im Chat (max. 720 px breit, JPEG).
+/** Kleine Vorschaubilder für Fotos und Videos im Chat (max. 720 px breit, WebP; JPEG, falls ffmpeg kein WebP kann).
  *  Ein Handyfoto hat oft 3–5 MB und 12 Megapixel; iOS braucht spürbar Zeit, so ein Bild bei jedem Öffnen
  *  eines Chats zu laden und zu entpacken. Die Vorschau ist ~50 KB groß und sofort da. */
 
@@ -64,20 +64,43 @@ function run(args: string[], input?: Buffer): Promise<Buffer> {
   });
 }
 
-const OUT = (rot = '') => ['-frames:v', '1', '-vf', `${rot}scale='min(${MAX_W},iw)':-2`, '-q:v', '5', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'];
+// WebP ist bei gleicher Qualität etwa ein Drittel kleiner als JPEG (Safari kann es seit iOS 14)
+let webpOk = true;
+const OUT = (rot = '') => webpOk
+  ? ['-frames:v', '1', '-vf', `${rot}scale='min(${MAX_W},iw)':-2`, '-c:v', 'libwebp', '-quality', '72', '-compression_level', '4', '-f', 'webp', 'pipe:1']
+  : ['-frames:v', '1', '-vf', `${rot}scale='min(${MAX_W},iw)':-2`, '-q:v', '5', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'];
+/** Erst WebP versuchen; kann ffmpeg das nicht (fehlt libwebp), ab dann JPEG */
+async function runOut(pre: string[], rot: string, input?: Buffer): Promise<Buffer> {
+  try { return await run([...pre, ...OUT(rot)], input); }
+  catch (e) { if (!webpOk) throw e; webpOk = false; return run([...pre, ...OUT(rot)], input); }
+}
+
+/** MIME-Typ einer Vorschau am Dateianfang erkennen (ältere gespeicherte Vorschauen sind JPEG) */
+export function thumbMime(b: Buffer): string {
+  return b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : 'image/jpeg';
+}
+
+/** Mittlere Farbe einer Vorschau als #rrggbb: Platzhalter, solange das Bild lädt */
+export async function averageColor(b: Buffer): Promise<string | null> {
+  try {
+    const px = await slot(() => run(['-i', 'pipe:0', '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], b));
+    if (px.length < 3) return null;
+    return '#' + [px[0], px[1], px[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+  } catch { return null; }
+}
 
 async function make(data: Buffer, kind: 'image' | 'video'): Promise<Buffer | null> {
   if (kind === 'image') {
     // Schon klein genug: nichts zu gewinnen
     if (data.length < 150_000) return null;
-    return run(['-noautorotate', '-i', 'pipe:0', ...OUT(ROTATE[exifOrientation(data)])], data);
+    return runOut(['-noautorotate', '-i', 'pipe:0'], ROTATE[exifOrientation(data)] ?? '', data);
   }
   // Videos brauchen eine echte Datei (MP4 vom iPhone hat das Inhaltsverzeichnis oft am Ende)
   const dir = await mkdtemp(join(tmpdir(), 'chorus-thumb-'));
   try {
     const f = join(dir, 'v');
     await writeFile(f, data);
-    return await run(['-ss', '0.1', '-i', f, ...OUT()]).catch(() => run(['-i', f, ...OUT()]));
+    return await runOut(['-ss', '0.1', '-i', f], '').catch(() => runOut(['-i', f], ''));
   } finally { rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
 

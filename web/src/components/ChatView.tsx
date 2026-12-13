@@ -629,12 +629,17 @@ function QuickReplies({ chatId, last, onUse }: { chatId: string; last?: Message;
 
 /** Datei, die gerade gesendet wird: erscheint sofort, mit Fortschritt */
 function PendingBubble({ o }: { o: Outgoing }) {
-  const label = o.phase === 'error' ? T('Nicht gesendet') : o.phase === 'work' || o.kind === 'voice' ? (o.kind === 'video' ? T('Wird verarbeitet …') : T('Wird gesendet …')) : T('Wird hochgeladen … {0} %', Math.round(o.progress * 100));
+  const label = o.phase === 'offline' ? T('Wartet auf Verbindung …') : o.phase === 'error' ? T('Nicht gesendet') : o.phase === 'work' || o.kind === 'voice' ? (o.kind === 'video' ? T('Wird verarbeitet …') : T('Wird gesendet …')) : T('Wird hochgeladen … {0} %', Math.round(o.progress * 100));
   const ring = o.phase === 'upload' ? o.progress : null;
+  if (o.phase === 'offline' && o.kind === 'text') return (
+    <div className="msg out pending offline"><div className="bubble"><div className="text">{o.text}</div><span className="meta pending-meta"><Icon name="clock" size={12} /> {label}</span></div></div>
+  );
   return (
     <div className="msg out pending">
       <div className={`bubble ${o.url && !o.caption ? "media-only" : ""} ${o.caption && o.url ? "has-media" : ""}`}>
-        {o.kind === 'voice' ? (
+        {o.kind === 'text' ? (
+          <div className="text">{o.text}</div>
+        ) : o.kind === 'voice' ? (
           <div className="pending-file pending-voice"><span className="pending-ring small">{o.phase === 'error' ? <Icon name="close" size={16} /> : <Ring p={ring} />}</span><Icon name="mic" size={18} /><span className="pending-name">{Math.floor((o.duration ?? 0) / 60)}:{String((o.duration ?? 0) % 60).padStart(2, '0')}</span></div>
         ) : o.url ? (
           <div className="pending-media">
