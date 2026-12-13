@@ -59,6 +59,13 @@ export interface Chat {
   customAvatar?: boolean;
   alias?: string | null;
   archived?: boolean;
+  /** Zurückgestellt bis (ms); danach taucht der Chat wieder oben auf (wokeAt = Zeitpunkt des Auftauchens, für die Sortierung) */
+  snoozeUntil?: number | null;
+  wokeAt?: number | null;
+  /** Unsichtbar lesen: keine Lesebestätigungen an diesen Chat */
+  quiet?: boolean;
+  /** Sprachnachrichten in diesem Chat automatisch transkribieren */
+  autoTranscribe?: boolean;
   info?: ContactInfo | null;
   note?: string | null;
   aiEnabled?: boolean;

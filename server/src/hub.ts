@@ -508,11 +508,16 @@ export class Hub {
   /** Bis zu welcher Zeit je Chat schon Lesebestätigungen rausgingen (nur im Speicher; nach Neustart zählt „ungelesen“) */
   private readUpTo = new Map<string, number>();
 
+  /** Unsichtbar-Modus: für alle Chats keine Lesebestätigungen senden (einzelne Chats: chat.quiet) */
+  get stealth(): boolean { return this.store.getSetting('stealth', false); }
+  set stealth(on: boolean) { this.store.setSetting('stealth', on); }
+
   async markRead(chatId: string) {
     const chat = this.chatOrThrow(chatId);
     const unread = chat.unread ?? 0;
     this.store.updateChat(chatId, { unread: 0 });
     this.emit({ type: 'chat', chat: this.store.getChat(chatId)! });
+    if (this.stealth || chat.quiet) return; // nur in Chorus gelesen, der Absender sieht nichts
     const adapter = this.adapters.get(chat.accountId);
     if (!adapter) return;
     if (!adapter.markReadMany) {
@@ -737,6 +742,11 @@ export class Hub {
   }
   private expiryTimer = setInterval(() => {
     try { const ids = this.store.expiredMessages(Date.now()).map((x) => x.id); if (ids.length) this.purge(ids); } catch { /* DB geschlossen */ }
+    // Zurückgestellte Chats wieder auftauchen lassen (oben in der Liste)
+    try {
+      const now = Date.now();
+      for (const id of this.store.dueSnoozes(now)) { this.store.updateChat(id, { snoozeUntil: null, wokeAt: now }); this.emitChat(id); }
+    } catch { /* DB geschlossen */ }
   }, 20_000);
 
   // ---------- Massen-Nachricht ----------

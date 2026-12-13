@@ -47,7 +47,7 @@ function keepSame<T extends { id: string }>(cur: T[] | undefined, next: T[]): T[
 }
 const keepChats = (cur: Map<string, Chat>, cs: Chat[]) => new Map(keepSame([...cur.values()], cs).map((c) => [c.id, c]));
 
-export type Filter = { nets: Network[]; unread: boolean; archived: boolean };
+export type Filter = { nets: Network[]; unread: boolean; archived: boolean; snoozed?: boolean };
 export type Panel = null | 'settings' | 'add' | 'new';
 
 export default function App() {
@@ -464,7 +464,9 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     }, { hide: ids });
   }, []);
   const gone = useUndoHidden();
-  const sortedChats = useMemo(() => [...chats.values()].filter((c) => !gone.has(c.id)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastTs - a.lastTs), [chats, gone]);
+  // Wieder aufgetauchte (zurückgestellte) Chats zählen ab dem Auftauchen als neu
+  const sortTs = (c: Chat) => Math.max(c.lastTs, c.wokeAt ?? 0);
+  const sortedChats = useMemo(() => [...chats.values()].filter((c) => !gone.has(c.id)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || sortTs(b) - sortTs(a)), [chats, gone]);
   const unreadTotal = useMemo(() => sortedChats.reduce((n, c) => n + (c.muted || c.archived ? 0 : c.unread), 0), [sortedChats]);
   unreadRef.current = unreadTotal;
   useEffect(() => {

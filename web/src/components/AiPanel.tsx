@@ -53,7 +53,7 @@ export function AiPanel({ chat, replyTo, onClose, onUse, onError, onTranslate }:
         </div>
         <CloseBtn onClose={onClose} />
       </div>
-      {ai && <AiChatStatus chat={chat} busy={!!busy} autobot={autobotOn || autoOn}
+      {ai && <AiChatStatus chat={chat} busy={!!busy} autobot={autobotOn || autoOn} transcribeOk={ai.features.transcribe}
         onShare={(on) => {
           if (!on && !confirm(T('KI-Freigabe für diesen Chat zurücknehmen? Antwortvorschläge, Zusammenfassung, Übersetzung und Autobot sind dann hier aus.'))) return;
           run('toggle', () => api.ai.setChat(chat.id, on).then(() => {}));
@@ -276,8 +276,8 @@ function AutoTab({ chat, onError }: { chat: Chat; onError: (t: string) => void }
 }
 
 /** „KI in diesem Chat“ auf einen Blick: was die KI hier darf, jeweils mit einem Tipp umschaltbar */
-function AiChatStatus({ chat, busy, autobot, onShare, onTranslate, onAutobot }: {
-  chat: Chat; busy: boolean; autobot: boolean; onShare: (on: boolean) => void; onTranslate: () => void; onAutobot: () => void;
+function AiChatStatus({ chat, busy, autobot, onShare, onTranslate, onAutobot, transcribeOk }: {
+  transcribeOk: boolean; chat: Chat; busy: boolean; autobot: boolean; onShare: (on: boolean) => void; onTranslate: () => void; onAutobot: () => void;
 }) {
   const tr = chat.translate;
   const a = chat.autopilot;
@@ -289,6 +289,9 @@ function AiChatStatus({ chat, busy, autobot, onShare, onTranslate, onAutobot }: 
       <button className={`ai-chip${tr?.on ? ' on' : ''}`} onClick={onTranslate}>
         <Icon name="globe" size={14} />{tr?.on ? T('Übersetzung · {0}', tr.langName ?? T('an')) : T('Übersetzung aus')}
       </button>
+      {transcribeOk && <button className={`ai-chip${chat.autoTranscribe ? ' on' : ''}`} disabled={busy} onClick={() => void api.patchChat(chat.id, { autoTranscribe: !chat.autoTranscribe }).catch(() => {})} title={T('Neue Sprachnachrichten in diesem Chat gleich als Text darunter (ElevenLabs)')}>
+        <Icon name="mic" size={14} />{chat.autoTranscribe ? T('Sprache → Text: an') : T('Sprache → Text: aus')}
+      </button>}
       {autobot && chat.kind !== 'channel' && <button className={`ai-chip${a?.on ? ' on' : ''}`} onClick={onAutobot}>
         <Icon name="robot" size={14} />{a?.on ? T('Autobot an') : T('Autobot aus')}
       </button>}

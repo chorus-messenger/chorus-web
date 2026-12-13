@@ -10,6 +10,9 @@ import { StatusIcon } from './Message';
 import { T } from '../i18n';
 import { useTyping } from '../effects';
 import { Tip } from './Tip';
+import { WhenPicker, whenLabel } from './WhenPicker';
+import { isSnoozed, snoozeChats, unsnoozeChats } from '../snooze';
+import { usePlanned } from '../plannedState';
 
 export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine, loading }: {
   onOpenMessage: (m: Message) => void; onMine: () => void; loading?: boolean;
@@ -26,6 +29,9 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
   const filterActive = filter.unread || filter.nets.length > 0;
   const nets = [...new Set(accounts.map((a) => a.network))];
   const archivedCount = useMemo(() => chats.filter((c) => c.archived && c.lastTs > 0).length, [chats]);
+  const snoozedCount = useMemo(() => chats.filter((c) => isSnoozed(c)).length, [chats]);
+  const planned = usePlanned();
+  const [snoozeFor, setSnoozeFor] = useState<string[] | null>(null);
 
   // Zusammengeführte Kontakte: nur eine Zeile pro Person (der zuletzt aktive Chat), Ungelesene zusammengezählt
   const groups = useMemo(() => {
@@ -42,7 +48,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
     if (sender && !s) return chats.filter((c) => mailKey(c) === sender && (c.lastTs > 0 || c.id === active));
     const list = chats.filter((c) =>
       (c.lastTs > 0 || c.id === active || !!s) &&
-      (s ? true : filter.archived ? !!c.archived : !c.archived) &&
+      (s ? true : filter.snoozed ? isSnoozed(c) : filter.archived ? !!c.archived : !c.archived && !isSnoozed(c)) &&
       (!filter.unread || c.unread > 0) &&
       (!filter.nets.length || filter.nets.includes(c.network)) &&
       (!s || c.title.toLowerCase().includes(s) || (c.peer?.name ?? '').toLowerCase().includes(s) || (c.peer?.id ?? '').includes(s) || (c.netTitle ?? '').toLowerCase().includes(s) || c.lastText.toLowerCase().includes(s)))
@@ -211,6 +217,8 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
             <><button className="icon-btn" onClick={() => setSender(null)} aria-label={T('Zurück')}><Icon name="back" /></button><h1 className="sender-head">{senderName}<small>{shown.length} {T('Betreffe')}</small></h1>
               <button className="icon-btn" onClick={() => void act(senderIds, 'archive')} title={T('Alle archivieren')} aria-label={T('Alle archivieren')}><Icon name="archive" /></button>
               <button className="icon-btn" onClick={() => void act(senderIds, 'delete')} title={T('Alle löschen')} aria-label={T('Alle löschen')}><Icon name="trash" /></button></>
+          ) : filter.snoozed ? (
+            <><button className="icon-btn" onClick={() => setFilter({ ...filter, snoozed: false })} aria-label={T('Zurück')}><Icon name="back" /></button><h1>{T('Zurückgestellt')}</h1></>
           ) : filter.archived ? (
             <><button className="icon-btn" onClick={() => setFilter({ ...filter, archived: false })} aria-label={T('Zurück')}><Icon name="back" /></button><h1>{T('Archiv')}</h1></>
           ) : <h1>{T('Chats')}</h1>}
@@ -218,6 +226,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
             <button className="icon-btn" onClick={onMine} title={T('Meins: Gemerktes, Erinnerungen, Geplantes, Notizen, Medien')} aria-label={T('Meins')}><Icon name="star" /></button>
             <button className={`icon-btn ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label="Filter" aria-pressed={showFilters}><Icon name="filter" /></button>
             <button className="icon-btn" onClick={() => setSel(new Set())} title={T('Auswählen')} aria-label={T('Auswählen')}><Icon name="select" /></button>
+            {!filter.archived && !filter.snoozed && snoozedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, snoozed: true })} title={T('Zurückgestellt ({0})', snoozedCount)} aria-label={T('Zurückgestellt')}><Icon name="alarm" /></button>}
             {!filter.archived && archivedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, archived: true })} title={T('Archiv ({0})', archivedCount)} aria-label={T('Archiv')}><Icon name="archive" /></button>}
             <button className={`btn small primary new-btn ${newCompact ? 'compact' : ''}`} onClick={onNew} title={T('Neue Nachricht')} aria-label={T('Neue Nachricht')}><Icon name="edit" size={16} /><span className="new-btn-label">{T('Neue Nachricht')}</span></button>
             <button className="icon-btn mobile-only" onClick={onSettings} title={T('Einstellungen')} aria-label={T('Einstellungen')}><Icon name="settings" /></button>
@@ -311,12 +320,22 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
               <button disabled={dis} onClick={() => run(anyUnread ? 'read' : 'unread')}><Icon name={anyUnread ? 'checks' : 'dot'} size={20} />{anyUnread ? T('Gelesen') : T('Ungelesen')}</button>
               <button disabled={dis} onClick={() => run(allArchived ? 'unarchive' : 'archive')}><Icon name="archive" size={20} />{allArchived ? T('Zurückholen') : T('Archivieren')}</button>
               <button disabled={dis} onClick={() => run(allMuted ? 'unmute' : 'mute')}><Icon name={allMuted ? 'bell' : 'belloff'} size={20} />{allMuted ? T('Ton an') : T('Stumm')}</button>
+              {selChats.every((c) => isSnoozed(c)) && selChats.length > 0
+                ? <button onClick={async () => { onChats(await unsnoozeChats(selChats, planned).catch(() => [])); done(); }}><Icon name="alarm" size={20} />{T('Einblenden')}</button>
+                : <button disabled={dis} onClick={() => setSnoozeFor(selIds)}><Icon name="alarm" size={20} />{T('Später')}</button>}
               <button disabled={dis} onClick={() => run(allPinned ? 'unpin' : 'pin')}><Icon name="pin" size={20} />{allPinned ? T('Nicht mehr anheften') : T('Anheften')}</button>
               {selChats.length > 0 && <button onClick={() => run('delete')}><Icon name="trash" size={20} />{T('Löschen')}</button>}
             </>;
           })()}
         </div>
       )}
+      {snoozeFor && <WhenPicker title={T('Zurückstellen')} confirm={T('Zurückstellen')} hint={T('Der Chat verschwindet aus der Liste und taucht zur gewählten Zeit oben wieder auf. Du bekommst dann eine Mitteilung.')}
+        onClose={() => setSnoozeFor(null)}
+        onPick={async (at) => {
+          const ids = snoozeFor; setSnoozeFor(null); done();
+          try { onChats(await snoozeChats(chats.filter((c) => ids.includes(c.id)), at)); flash(T('Zurückgestellt bis {0}', whenLabel(at))); }
+          catch (e: any) { flash(e?.message ?? T('Fehler')); }
+        }} />}
       {toast && <div className="toast">{toast}</div>}
       {accounts.length > 0 && !sel && <button className="fab mobile-only" onClick={onNew} aria-label={T('Neue Nachricht')}><Icon name="edit" /></button>}
     </section>

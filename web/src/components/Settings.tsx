@@ -193,6 +193,8 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
               <span><b>{T('Komfort-Modus')}</b><small>{T('Nach einem Neustart des Servers sofort wieder Nachrichten empfangen, ohne die App zu öffnen. Dafür liegt ein Schlüssel auf dem Server. Aus = mehr Sicherheit (Tresor-Modus).')}</small></span>
             </label>
           </div>
+          <p className="ios-caption">{T('Privatsphäre')}</p>
+          <div className="ios-card pad"><StealthToggle /></div>
           <p className="ios-caption">{T('Sicherung')}</p>
           <div className="ios-card pad"><BackupSection /></div>
           <p className="ios-caption">{T('Passwort ändern')}</p>
@@ -468,4 +470,16 @@ function LabsPage() {
     </div>
     <p className="ios-foot">{T('Ausgeschaltet verschwindet die Funktion nur aus Menüs und Knöpfen. Einstellungen und Daten bleiben erhalten, Einschalten bringt alles zurück.')}</p>
   </>);
+}
+
+/** Unsichtbar lesen: Chorus schickt keine Lesebestätigungen (einzelne Chats: Chat-Menü) */
+function StealthToggle() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => { api.stealth().then((r) => setOn(r.on)).catch(() => setOn(false)); }, []);
+  return (
+    <label className="toggle">
+      <input type="checkbox" checked={!!on} disabled={on === null} onChange={async (e) => setOn((await api.setStealth(e.target.checked)).on)} />
+      <span><b>{T('Unsichtbar lesen')}</b><small>{T('Chorus schickt keine Lesebestätigungen (blaue Haken). Gilt für alle Chats; für einzelne Chats geht es im Chat-Menü. Was du am Handy liest, meldet das Handy weiterhin.')}</small></span>
+    </label>
+  );
 }
