@@ -4,7 +4,7 @@ import { phoneKey, mailKey } from './db.js';
 import { StorageError } from './storage.js';
 
 /** Adressbuch per CardDAV (Nextcloud, gleiche Anmeldung wie für Dateien und Kalender) */
-export interface Contact { name: string; phones: string[]; emails: string[]; photo: Buffer | null }
+export interface Contact { name: string; phones: string[]; emails: string[]; photo: Buffer | null; bday?: string | null }
 
 const unxml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#13;/g, '\r').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&');
 const tag = (body: string, name: string) => body.match(new RegExp(`<(?:[\\w-]+:)?${name}\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`, 'i'))?.[1];
@@ -42,6 +42,7 @@ export function parseVcards(text: string): Contact[] {
       else if (prop === 'ORG') org = esc(val.split(';')[0]);
       else if (prop === 'TEL') c.phones.push(val.trim());
       else if (prop === 'EMAIL') c.emails.push(val.trim());
+      else if (prop === 'BDAY') c.bday = parseBday(val);
       else if (prop === 'PHOTO' && !c.photo) {
         const data = val.match(/^data:image\/[\w+.-]+;base64,(.+)$/i)?.[1] ?? (/ENCODING=(b|BASE64)/i.test(head) ? val : null);
         if (data) { const b = Buffer.from(data.replace(/\s+/g, ''), 'base64'); if (b.length > 100 && b.length < 2_000_000) c.photo = b; }
@@ -51,6 +52,16 @@ export function parseVcards(text: string): Contact[] {
     if (c.name && (c.phones.length || c.emails.length)) out.push(c);
   }
   return out;
+}
+
+/** Geburtstag aus der vCard: 1985-02-14, 19850214, --0214, --02-14 (ohne Jahr) → „1985-02-14“ bzw. „0000-02-14“ */
+export function parseBday(v: string): string | null {
+  const s = v.trim().replace(/T.*$/, '');
+  const m = s.match(/^(\d{4}|--)-?(\d{2})-?(\d{2})$/);
+  if (!m) return null;
+  const y = m[1] === '--' ? '0000' : m[1], mo = Number(m[2]), d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return `${y}-${m[2]}-${m[3]}`;
 }
 
 /** Wo Adressbücher liegen: full = Bücher als volle URL speichern (fremder Server), sonst als Pfad (Nextcloud, wie bisher) */
@@ -130,7 +141,7 @@ export class Contacts {
     const all: Contact[] = [];
     for (const h of hrefs) all.push(...await this.cards(h));
     this.store.replaceContacts(all.map((c) => ({
-      name: c.name.slice(0, 100), photo: c.photo,
+      name: c.name.slice(0, 100), photo: c.photo, bday: c.bday ?? null,
       keys: [...new Set([...c.phones.map(phoneKey), ...c.emails.map(mailKey)].filter((k): k is string => !!k))],
     })).filter((c) => c.keys.length), (b) => createHash('sha256').update(b).digest('hex').slice(0, 32));
     return all.length;

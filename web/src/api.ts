@@ -51,6 +51,9 @@ export interface Attachment {
   ph?: string;
 }
 export interface GifItem { id: string; title: string; preview: string; width: number; height: number }
+/** Adressbuch (CardDAV): Person mit Nummern/Adressen (Schlüssel: Nummer nur Ziffern mit Ländervorwahl, oder E-Mail) */
+export interface AddressEntry { name: string; keys: string[]; photo: boolean; chatId: string | null }
+export interface Birthday { name: string; date: string; inDays: number; age: number | null; chatId: string | null }
 /** Filter der Nachrichtensuche */
 export interface SearchFilter { net?: Network; after?: number; from?: 'me' | 'them'; kind?: 'media' | 'files' | 'voice' | 'links' }
 export interface GifSettings { enabled: boolean; provider: 'giphy' | 'klipy'; own: boolean; server: boolean }
@@ -312,6 +315,8 @@ export const api = {
   receipts: (msgId: string) => req<{ status: Message['status']; ts: number; receipts: Receipt[] }>('GET', `/api/messages/${enc(msgId)}/receipts`),
   discard: (msgId: string) => req('DELETE', `/api/messages/${enc(msgId)}/discard`),
   remove: (msgId: string, everyone: boolean) => req('DELETE', `/api/messages/${enc(msgId)}${everyone ? '?everyone=1' : ''}`),
+  addressbook: (q: string) => req<AddressEntry[]>('GET', `/api/addressbook?q=${encodeURIComponent(q)}`),
+  birthdays: (days = 14) => req<Birthday[]>('GET', `/api/birthdays?days=${days}`),
   searchChats: (q: string) => req<Chat[]>('GET', `/api/chats/search?q=${encodeURIComponent(q)}`),
   notes: () => req<{ ttl: number }>('GET', '/api/notes'),
   setNotes: (ttl: number) => req<{ ttl: number }>('PUT', '/api/notes', { ttl }),

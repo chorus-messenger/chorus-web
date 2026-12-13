@@ -1515,3 +1515,10 @@ html.font-scaled .composer textarea { font-size: max(16px, calc(15px * var(--fon
 @media (prefers-reduced-motion: reduce) { .skel-chat i, .skel-row b, .skel-row span i { animation: none; } }
 .keys-help { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; font-size: 14px; }
 .keys-help kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg-2); font: 600 12px/1.6 system-ui, sans-serif; text-align: center; }
+
+/* Geburtstage (Adressbuch) */
+.bday-card { display: flex; align-items: flex-start; gap: 10px; margin: 0 12px 8px; padding: 10px 8px 10px 12px; border-radius: 14px; background: color-mix(in srgb, #f59e0b 14%, var(--bg)); font-size: 14px; }
+.bday-ico { font-size: 22px; line-height: 1.2; }
+.bday-list { flex: 1; display: grid; gap: 6px; min-width: 0; }
+.bday-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.results-head-li { list-style: none; }

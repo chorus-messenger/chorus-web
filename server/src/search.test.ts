@@ -46,3 +46,21 @@ test('ftsQuery: Sonderzeichen werden zu Wortgrenzen', () => {
   assert.equal(ftsQuery('  '), null);
   assert.equal(ftsQuery('Anna "Berger"'), '"Anna"* "Berger"*');
 });
+
+test('Adressbuch: Suche, Geburtstage, Absendernamen in Gruppen', () => {
+  const s = store();
+  const acc = s.createAccount('whatsapp', 'WA');
+  const direct = s.upsertChat({ accountId: acc, network: 'whatsapp', remoteId: '491701234567@s.whatsapp.net', title: '491701234567', kind: 'direct', lastTs: 1, lastText: '' } as any);
+  const group = s.upsertChat({ accountId: acc, network: 'whatsapp', remoteId: 'g1@g.us', title: 'Familie', kind: 'group', lastTs: 1, lastText: '' } as any);
+  s.replaceContacts([
+    { name: 'Anna Berger', keys: ['491701234567'], bday: '1990-12-14' },
+    { name: 'Max Muster', keys: ['491709999999'], bday: '0000-12-20' },
+  ], () => 'x');
+  const hits = s.searchContacts('anna');
+  assert.equal(hits.length, 1); assert.equal(hits[0].chatId, direct.id);
+  const b = s.birthdays(14, new Date(2026, 11, 13));
+  assert.deepEqual(b.map((x) => [x.name, x.inDays, x.age]), [['Anna Berger', 1, 36], ['Max Muster', 7, null]]);
+  const m = s.upsertMessage({ chatId: group.id, remoteId: 'x1', senderId: '491709999999@s.whatsapp.net', senderName: '+49 170 9999999', fromMe: false, ts: 5,
+    text: 'Hallo', replyToRemoteId: null, edited: false, deleted: false, attachments: [], status: 'received' } as any).msg;
+  assert.equal(m.senderName, 'Max Muster');
+});
