@@ -1,6 +1,6 @@
 import { haptic } from '../haptics';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, serverText, type Account, type Chat, type Message, type Network } from '../api';
+import { api, serverText, type Account, type Chat, type Message, type Network, type SearchFilter } from '../api';
 import type { Filter } from '../App';
 import { NETWORKS, dayLabel, listTime } from '../util';
 import { notice, undoable } from '../undo';
@@ -68,17 +68,22 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
   const senderName = sender ? chats.find((c) => mailKey(c) === sender)?.peer?.name ?? '' : '';
   useEffect(() => { if (sender && !shown.length && !q) setSender(null); }, [sender, shown.length, q]);
 
-  // Nachrichten durchsuchen (ab 2 Zeichen) und KI-Suche
+  // Nachrichten durchsuchen (ab 2 Zeichen oder mit Filter) und KI-Suche
   const [hits, setHits] = useState<Message[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sf, setSf] = useState<{ net?: Network; days?: number; from?: 'me' | 'them'; kind?: SearchFilter['kind']; chat?: string }>({});
+  const sfOn = !!(sf.net || sf.days || sf.from || sf.kind || sf.chat);
   const [aiRes, setAiRes] = useState<{ q: string; answer: string; messages: Message[]; scope: string } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const byId = useMemo(() => new Map(chats.map((c) => [c.id, c])), [chats]);
   useEffect(() => {
     const s = q.trim();
-    if (s.length < 2) { setHits([]); return; }
-    const t = setTimeout(() => api.search(s).then(setHits).catch(() => setHits([])), 250);
+    if (s.length < 2 && !(sfOn && !s)) { setHits([]); return; }
+    const f: SearchFilter = { net: sf.net, from: sf.from, kind: sf.kind, after: sf.days ? Date.now() - sf.days * 86400_000 : undefined };
+    const ids = sf.chat ? (() => { const c = chats.find((x) => x.id === sf.chat); return c?.link ? chats.filter((x) => x.link === c.link).map((x) => x.id) : [sf.chat!]; })() : undefined;
+    const t = setTimeout(() => api.search(s, ids, f).then(setHits).catch(() => setHits([])), 250);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, sf]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (aiRes && aiRes.q !== q.trim()) setAiRes(null); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   const askAi = async () => {
     const s = q.trim(); if (s.length < 3 || aiBusy) return;
@@ -221,9 +226,27 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
       )}
       <div className="search" ref={searchRef}>
         <Icon name="search" size={18} />
-        <input placeholder={T('Suchen')} value={q} onChange={(e) => setQ(e.target.value)} />
-        {q && <button className="icon-btn small" onClick={() => setQ('')}><Icon name="close" size={16} /></button>}
+        <input placeholder={T('Suchen')} value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearchOpen(true)} />
+        {(q || searchOpen) && <button className="icon-btn small" onClick={() => { setQ(''); setSf({}); setSearchOpen(false); }} aria-label={T('Suche schließen')}><Icon name="close" size={16} /></button>}
       </div>
+      {(searchOpen || q || sfOn) && <div className="search-filters" role="toolbar" aria-label={T('Suchfilter')}>
+        <select className={`pill${sf.kind ? ' on' : ''}`} value={sf.kind ?? ''} onChange={(e) => setSf({ ...sf, kind: (e.target.value || undefined) as SearchFilter['kind'] })} aria-label={T('Art')}>
+          <option value="">{T('Alles')}</option><option value="media">{T('Fotos & Videos')}</option><option value="files">{T('Dateien')}</option><option value="voice">{T('Sprachnachrichten')}</option><option value="links">{T('Links')}</option>
+        </select>
+        <select className={`pill${sf.chat ? ' on' : ''}`} value={sf.chat ?? ''} onChange={(e) => setSf({ ...sf, chat: e.target.value || undefined })} aria-label={T('Person oder Gruppe')}>
+          <option value="">{T('Alle Chats')}</option>
+          {chats.filter((c) => c.lastTs > 0 && c.network !== 'notes').slice(0, 60).map((c) => <option key={c.id} value={c.id}>{c.alias || c.title}</option>)}
+        </select>
+        <select className={`pill${sf.days ? ' on' : ''}`} value={sf.days ?? ''} onChange={(e) => setSf({ ...sf, days: Number(e.target.value) || undefined })} aria-label={T('Zeitraum')}>
+          <option value="">{T('Jederzeit')}</option><option value="7">{T('Letzte 7 Tage')}</option><option value="30">{T('Letzte 30 Tage')}</option><option value="365">{T('Letztes Jahr')}</option>
+        </select>
+        <select className={`pill${sf.from ? ' on' : ''}`} value={sf.from ?? ''} onChange={(e) => setSf({ ...sf, from: (e.target.value || undefined) as 'me' | 'them' | undefined })} aria-label={T('Von wem')}>
+          <option value="">{T('Von allen')}</option><option value="me">{T('Von mir')}</option><option value="them">{T('An mich')}</option>
+        </select>
+        {nets.length > 1 && <select className={`pill${sf.net ? ' on' : ''}`} value={sf.net ?? ''} onChange={(e) => setSf({ ...sf, net: (e.target.value || undefined) as Network | undefined })} aria-label={T('Messenger')}>
+          <option value="">{T('Alle Messenger')}</option>{nets.map((n) => <option key={n} value={n}>{NETWORKS[n].name}</option>)}
+        </select>}
+      </div>}
       {showFilters && <div className="filters" role="toolbar" aria-label="Filter">
         <button className={`pill ${!filter.unread && !filter.nets.length ? 'on' : ''}`} onClick={() => setFilter({ ...filter, unread: false, nets: [] })}>{T('Alle')}</button>
         <button className={`pill ${filter.unread ? 'on' : ''}`} onClick={() => setFilter({ ...filter, unread: !filter.unread })}>{T('Ungelesen')}</button>
@@ -233,7 +256,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
           </button>
         ))}
       </div>}
-      {!q && !sel && shown.length > 2 && <Tip id="list-gestures"><b>{T('Tipp:')}</b> {T('Chat nach links wischen = löschen, nach rechts = archivieren, weit nach rechts = gelesen/ungelesen. Lange drücken = mehrere auswählen.')}</Tip>}
+      {!q && !sel && !searchOpen && !sfOn && shown.length > 2 && <Tip id="list-gestures"><b>{T('Tipp:')}</b> {T('Chat nach links wischen = löschen, nach rechts = archivieren, weit nach rechts = gelesen/ungelesen. Lange drücken = mehrere auswählen.')}</Tip>}
       {!online && <div className="banner warn">{T('Keine Verbindung zum Server. Chorus versucht es weiter …')}</div>}
       {problems.map((a) => (
         <button key={a.id} className="banner warn clickable" onClick={onFixAccount}>
@@ -242,8 +265,8 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
         </button>
       ))}
       <ul className="chats" ref={listRef}>
-        {shown.map((c) => <ChatListItem key={c.id} c={c} active={c.id === active || (!!active && !!(c as { groupIds?: string[] }).groupIds?.includes(active))} selecting={!!sel} selected={!!sel?.has(c.id)} onAct={rowAct} onClick={rowClick} onLong={rowLong} />)}
-        {q.trim().length >= 2 && (
+        {!(sfOn && !q.trim()) && shown.map((c) => <ChatListItem key={c.id} c={c} active={c.id === active || (!!active && !!(c as { groupIds?: string[] }).groupIds?.includes(active))} selecting={!!sel} selected={!!sel?.has(c.id)} onAct={rowAct} onClick={rowClick} onLong={rowLong} />)}
+        {(q.trim().length >= 2 || (sfOn && !q.trim())) && (
           <li className="search-results">
             {q.trim().length >= 3 && (
               <button className="ai-ask" onClick={askAi} disabled={aiBusy}>
@@ -258,10 +281,11 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
               </div>
             )}
             {hits.length > 0 && <h4 className="results-head">{T('Nachrichten')}</h4>}
+            {sfOn && !hits.length && <p className="muted small" style={{ padding: '8px 14px' }}>{T('Keine Nachrichten mit diesen Filtern.')}</p>}
             {hits.map((m) => <HitRow key={m.id} m={m} chat={byId.get(m.chatId)} q={q.trim()} onOpen={onOpenMessage} />)}
           </li>
         )}
-        {!shown.length && !hits.length && (
+        {!shown.length && !hits.length && !sfOn && (
           <li className="list-empty">
             {accounts.length ? (q ? T('Nichts gefunden.') : filter.archived ? T('Das Archiv ist leer.') : T('Keine Chats in dieser Ansicht.')) : (
               <>

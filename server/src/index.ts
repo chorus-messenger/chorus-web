@@ -1443,10 +1443,16 @@ app.get('/api/keep-deleted', async (req) => ({ on: H(req).keepDeleted }));
 app.put('/api/keep-deleted', async (req) => { H(req).keepDeleted = !!(req.body as any)?.on; return { on: H(req).keepDeleted }; });
 
 app.get('/api/search', async (req) => {
-  const qs = req.query as { q?: string; chats?: string; before?: string };
+  const qs = req.query as { q?: string; chats?: string; before?: string; net?: string; after?: string; until?: string; from?: string; kind?: string };
   const q = String(qs.q ?? '').trim();
   const chats = qs.chats ? String(qs.chats).split(',').filter(Boolean) : undefined;
-  return q.length < 2 ? [] : H(req).store.search(q, 60, chats, qs.before ? Number(qs.before) : undefined);
+  // Filter (Messenger, Zeitraum, von wem, Art) – mit Filter darf das Suchwort auch fehlen
+  const kind = (['media', 'files', 'voice', 'links'] as const).find((k) => k === qs.kind);
+  const filter = { network: qs.net || undefined, after: Number(qs.after) || undefined, until: Number(qs.until) || undefined,
+    fromMe: qs.from === 'me' ? true : qs.from === 'them' ? false : null, kind };
+  const filtered = !!(filter.network || filter.after || filter.until || filter.fromMe != null || kind || chats);
+  if (q.length < 2 && !(filtered && !q)) return [];
+  return H(req).store.search(q, 60, chats, qs.before ? Number(qs.before) : undefined, filter);
 });
 /** Galerie: ?kind=media|files|voice|links|starred&chats=a,b&before=ts */
 app.get('/api/gallery', async (req) => {

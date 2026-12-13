@@ -93,8 +93,37 @@ export class Store {
     // Galerie und Suche über alle Chats laufen neueste zuerst über ts
     this.db.exec('CREATE INDEX IF NOT EXISTS messages_remote ON messages(remote_id)');
     this.db.exec('CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts)');
+    this.migrateFts();
     // Kontakte aus CardDAV (Nextcloud): Schlüssel = Telefonnummer (nur Ziffern mit Ländervorwahl) oder E-Mail klein
     this.db.exec('CREATE TABLE IF NOT EXISTS contacts (key TEXT PRIMARY KEY, name TEXT NOT NULL, photo TEXT)');
+  }
+
+  /**
+   * Volltextindex (FTS5) für die Suche: Text, Abschrift, Übersetzung und Dateinamen, ohne Akzente, Wortanfänge finden
+   * („geburtstag“ findet „Geburtstagsfeier“). Inhaltslose Tabelle, rowid = rowid der Nachricht, gepflegt per Trigger.
+   * Hinweis: VACUUM kann rowids ändern – danach baut der Start den Index neu (Anzahl passt nicht mehr).
+   */
+  private ftsOk = false;
+  private migrateFts() {
+    try {
+      const body = (r: string) => `${r}.text || ' ' || coalesce(${r}.transcript,'') || ' ' || coalesce(${r}.translation,'') || ' ' || coalesce((SELECT group_concat(json_extract(value,'$.name'),' ') FROM json_each(${r}.attachments)),'')`;
+      this.db.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(body, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2');
+        CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+          INSERT INTO messages_fts(rowid, body) VALUES (new.rowid, ${body('new')}); END;
+        CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF text, transcript, translation, attachments ON messages BEGIN
+          DELETE FROM messages_fts WHERE rowid=old.rowid;
+          INSERT INTO messages_fts(rowid, body) VALUES (new.rowid, ${body('new')}); END;
+        CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+          DELETE FROM messages_fts WHERE rowid=old.rowid; END;
+      `);
+      const n = (this.q('SELECT count(*) n FROM messages').get() as { n: number }).n;
+      const f = (this.q('SELECT count(*) n FROM messages_fts').get() as { n: number }).n;
+      if (n !== f) {
+        this.db.exec(`DELETE FROM messages_fts; INSERT INTO messages_fts(rowid, body) SELECT rowid, ${body('messages')} FROM messages;`);
+      }
+      this.ftsOk = true;
+    } catch { this.ftsOk = false; /* Suche fällt auf LIKE zurück */ }
   }
 
   // ---------- Einstellungen ----------
@@ -468,13 +497,32 @@ export class Store {
     return r ? this.rowToMsg(r) : null;
   }
   /** Volltextsuche über Text, Abschrift, Übersetzung und Dateinamen; optional nur bestimmte Chats */
-  search(q: string, limit = 50, chatIds?: string[], beforeTs?: number): Message[] {
+  search(q: string, limit = 50, chatIds?: string[], beforeTs?: number, filter: SearchFilter = {}): Message[] {
+    const where: string[] = ['m.deleted=0'];
+    const args: unknown[] = [];
+    if (chatIds) { where.push(`m.chat_id IN (${chatIds.map(() => '?').join(',') || "''"})`); args.push(...chatIds); }
+    if (beforeTs) { where.push('m.ts<?'); args.push(beforeTs); }
+    if (filter.after) { where.push('m.ts>=?'); args.push(filter.after); }
+    if (filter.until) { where.push('m.ts<?'); args.push(filter.until); }
+    if (filter.network) { where.push('m.chat_id IN (SELECT c.id FROM chats c JOIN accounts a ON a.id=c.account_id WHERE a.network=?)'); args.push(filter.network); }
+    if (filter.fromMe != null) { where.push('m.from_me=?'); args.push(filter.fromMe ? 1 : 0); }
+    if (filter.kind === 'media') where.push(`EXISTS (SELECT 1 FROM json_each(m.attachments) WHERE json_extract(value,'$.kind') IN ('image','video'))`);
+    else if (filter.kind === 'files') where.push(`EXISTS (SELECT 1 FROM json_each(m.attachments) WHERE json_extract(value,'$.kind')='file')`);
+    else if (filter.kind === 'voice') where.push(`EXISTS (SELECT 1 FROM json_each(m.attachments) WHERE json_extract(value,'$.kind') IN ('voice','audio'))`);
+    else if (filter.kind === 'links') where.push(`(m.text LIKE '%http%' OR m.text LIKE '%www.%')`);
+    const terms = ftsQuery(q);
+    if (this.ftsOk && terms) {
+      try {
+        return this.q(`SELECT m.* FROM messages_fts f JOIN messages m ON m.rowid=f.rowid WHERE messages_fts MATCH ? AND ${where.join(' AND ')} ORDER BY m.ts DESC LIMIT ?`)
+          .all(terms, ...args, limit).map((r) => this.rowToMsg(r));
+      } catch { /* z. B. ungewöhnliche Zeichen: unten weiter mit LIKE */ }
+    }
+    if (!q.trim()) return this.q(`SELECT m.* FROM messages m WHERE ${where.join(' AND ')} ORDER BY m.ts DESC LIMIT ?`).all(...args, limit).map((r) => this.rowToMsg(r));
     const like = '%' + q.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
-    const inChats = chatIds ? `AND chat_id IN (${chatIds.map(() => '?').join(',') || "''"})` : '';
-    return this.q(`SELECT * FROM messages WHERE deleted=0 ${inChats} ${beforeTs ? 'AND ts<?' : ''}
-      AND (text LIKE ? ESCAPE '\\' OR transcript LIKE ? ESCAPE '\\' OR translation LIKE ? ESCAPE '\\'
-        OR EXISTS (SELECT 1 FROM json_each(attachments) WHERE json_extract(value, '$.name') LIKE ? ESCAPE '\\'))
-      ORDER BY ts DESC LIMIT ?`).all(...([...(chatIds ?? []), ...(beforeTs ? [beforeTs] : []), like, like, like, like, limit] as unknown[])).map((r) => this.rowToMsg(r))
+    return this.q(`SELECT m.* FROM messages m WHERE ${where.join(' AND ')}
+      AND (m.text LIKE ? ESCAPE '\\' OR m.transcript LIKE ? ESCAPE '\\' OR m.translation LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM json_each(m.attachments) WHERE json_extract(value, '$.name') LIKE ? ESCAPE '\\'))
+      ORDER BY m.ts DESC LIMIT ?`).all(...args, like, like, like, like, limit).map((r) => this.rowToMsg(r))
       // Dateinamen: nur echte Treffer im Namen, nicht in Typ/IDs
       .filter((m) => [m.text, m.transcript, m.translation].some((t) => t?.toLowerCase().includes(q.toLowerCase())) || m.attachments.some((a) => a.name?.toLowerCase().includes(q.toLowerCase())));
   }
@@ -604,4 +652,14 @@ export function chatKeys(remoteId: string, phone?: string | null, peerId?: strin
   if (peerId) add(mailKey(peerId));
   else if (remoteId.includes('|')) add(mailKey(remoteId.split('|')[0]));
   return out;
+}
+
+/** Filter der Suche (Idee 27): Messenger, Zeitraum, von mir/an mich, Art */
+export interface SearchFilter { network?: string; after?: number; until?: number; fromMe?: boolean | null; kind?: 'media' | 'files' | 'voice' | 'links' }
+
+/** Suchtext → FTS5-Abfrage: jedes Wort als Wortanfang, alle müssen vorkommen. null = nichts Suchbares */
+export function ftsQuery(q: string): string | null {
+  const words = q.normalize('NFC').split(/[\s\p{P}]+/u).map((w) => w.trim()).filter((w) => w.length > 0).slice(0, 8);
+  if (!words.length) return null;
+  return words.map((w) => `"${w.replace(/"/g, '""')}"*`).join(' ');
 }
