@@ -1411,3 +1411,10 @@ html.shape-compact .fab { width: 50px; height: 50px; border-radius: 15px; }
 .sig-challenge p, .sig-challenge ol { margin: 0; font-size: 14px; }
 .sig-challenge ol { padding-left: 20px; display: grid; gap: 4px; }
 .sig-challenge input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 13px; }
+/* Emoji-Picker: Suche und Hautfarbe */
+.emoji-search { position: relative; display: flex; gap: 6px; align-items: center; padding: 8px 8px 0; }
+.emoji-search input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 7px 10px; border-radius: 10px; border: 0; background: var(--bg-3); color: var(--ink); }
+.emoji-tone-btn { font-size: 20px; padding: 2px 4px; border-radius: 8px; }
+.emoji-tones { position: absolute; right: 6px; top: 100%; z-index: 2; display: flex; gap: 2px; padding: 4px; background: var(--bg); border-radius: 12px; box-shadow: var(--shadow); }
+.emoji-tones button { font-size: 22px; padding: 4px; border-radius: 8px; }
+.emoji-tones button.on { background: var(--bg-3); }
