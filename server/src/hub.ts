@@ -22,7 +22,8 @@ export type HubEvent =
   | { type: 'notify'; chat: Chat; message: Message }
   | { type: 'planned'; items: import('./planner.js').Planned[] }
   | { type: 'reminder'; item: import('./planner.js').Planned; chat: Chat | null }
-  | { type: 'broadcast'; job: BroadcastJob };
+  | { type: 'broadcast'; job: BroadcastJob }
+  | { type: 'prefs'; ts: number };
 
 /** Massen-Nachricht: Fortschritt (geht live an alle Geräte) */
 export interface BroadcastJob { id: string; total: number; done: number; failed: number; running: boolean; current?: string | null }
@@ -547,6 +548,12 @@ export class Hub {
   /** Vom Gegenüber gelöschte Nachrichten sichtbar behalten */
   get keepDeleted(): boolean { return this.store.getSetting('keepDeleted', true); }
   set keepDeleted(on: boolean) { this.store.setSetting('keepDeleted', on); }
+  /** Oberflächen-Einstellungen (Aussehen, Labor …), damit sie auf allen Geräten gleich sind. Werte wie im localStorage des Browsers. */
+  get uiPrefs(): { ts: number; prefs: Record<string, string> } { return this.store.getSetting('uiPrefs', { ts: 0, prefs: {} }); }
+  setUiPrefs(prefs: Record<string, string>, ts: number) {
+    this.store.setSetting('uiPrefs', { ts, prefs });
+    this.emit({ type: 'prefs', ts });
+  }
   /** force: Einmalansicht immer sofort sichern (auch ohne Autospeichern), solange der Messenger es noch herausgibt */
   private queueMedia(messageId: string, force = false) {
     if (!this.autoSaveMedia && !force) return;

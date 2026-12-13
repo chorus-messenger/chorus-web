@@ -390,7 +390,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
               <button onClick={() => { setHeadMenu(false); setContact(true); }}><Icon name="user" size={18} />{chat.kind === 'direct' ? T('Kontaktprofil') : T('Gruppeninfo')}</button>
               <button onClick={() => { setHeadMenu(false); setTrSheet(true); }}><Icon name="globe" size={18} />{tr?.on ? T('Übersetzung · {0}', tr.langName ?? 'an') : T('Live-Übersetzung')}</button>
               </>}
-              <button onClick={() => { setHeadMenu(false); setThemeSheet(true); }}><Icon name="palette" size={18} />{T('Chat-Design')}</button>
+              <button onClick={() => { setHeadMenu(false); setThemeSheet(true); }}><Icon name="palette" size={18} />{T('Aussehen')}</button>
               {onGallery && <button onClick={() => { setHeadMenu(false); onGallery(); }}><Icon name="gallery" size={18} />{T('Medien, Dateien & Links')}</button>}
               <button onClick={() => { setHeadMenu(false); const on = !chat.archived; if (on) onBack(); undoable(on ? T('Archiviert') : T('Aus dem Archiv geholt'), () => onPatchChat({ archived: on }), { hide: on ? [chat.id] : [] }); }}><Icon name="archive" size={18} />{chat.archived ? T('Aus dem Archiv holen') : T('Archivieren')}</button>
               <a href={`/api/export?chat=${encodeURIComponent(chat.id)}`} download onClick={() => { setHeadMenu(false); flash(T('Export wird erstellt, der Download startet gleich …')); }}><Icon name="download" size={18} />{T('Chat herunterladen')}</a>

@@ -96,7 +96,8 @@ export type HubEvent =
   | { type: 'notify'; chat: Chat; message: Message }
   | { type: 'planned'; items: Planned[] }
   | { type: 'reminder'; item: Planned; chat: Chat | null }
-  | { type: 'broadcast'; job: BroadcastJob };
+  | { type: 'broadcast'; job: BroadcastJob }
+  | { type: 'prefs'; ts: number };
 
 export interface StatsContact { key: string; title: string; avatar: string | null; networks: Network[]; kind: Chat['kind']; sent: number; received: number; chatId: string }
 export interface Stats {
@@ -161,6 +162,8 @@ export const api = {
   renameProfile: (id: string, name: string) => req<PublicProfile>('PATCH', `/api/profiles/${id}`, { name }),
   deleteProfile: (id: string) => req('DELETE', `/api/profiles/${id}`),
   setAvatar: (id: string, jpeg: Blob) => { const f = new FormData(); f.append('file', jpeg, 'avatar.jpg'); return req<PublicProfile>('PUT', `/api/profiles/${id}/avatar`, f); },
+  prefs: () => req<{ ts: number; prefs: Record<string, string> }>('GET', '/api/prefs'),
+  setPrefs: (prefs: Record<string, string>, ts: number) => req<{ ts: number }>('PUT', '/api/prefs', { prefs, ts }),
   gifSettings: () => req<GifSettings>('GET', '/api/gifs/settings'),
   setGifSettings: (p: { provider: string; key: string | null }) => req<GifSettings>('PUT', '/api/gifs/settings', p),
   gifs: (q: string, page: number) => req<{ items: GifItem[]; next: number | null }>('GET', `/api/gifs?q=${enc(q)}&page=${page}`),

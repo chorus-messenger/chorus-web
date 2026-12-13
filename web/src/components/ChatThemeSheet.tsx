@@ -3,9 +3,11 @@ import type { Chat } from '../api';
 import { BUBBLE_PALETTE, CHAT_BACKGROUNDS, chatBgCss, ink, loadBubbles, bubbleHex, loadChatTheme, saveChatTheme, type ChatTheme } from '../bubbles';
 import { Icon } from './Icon';
 import { T } from '../i18n';
+import { BubbleSection } from './BubbleSettings';
 
-/** Chat-Design für einen Chat: eigene Farbe der eigenen Blasen und eigener Hintergrund. „Wie überall“ = Darstellung. */
+/** Aussehen aus dem Chat heraus: „Dieser Chat“ (eigene Blasenfarbe/Hintergrund) oder „Alle Chats“ (dasselbe wie Einstellungen → Aussehen). */
 export function ChatThemeSheet({ chat, onClose }: { chat: Chat; onClose: () => void }) {
+  const [scope, setScope] = useState<'chat' | 'all'>('chat');
   const [th, setTh] = useState<ChatTheme>(() => loadChatTheme(chat.id));
   const set = (n: ChatTheme) => { setTh(n); saveChatTheme(chat.id, n); };
   const g = loadBubbles();
@@ -16,9 +18,13 @@ export function ChatThemeSheet({ chat, onClose }: { chat: Chat; onClose: () => v
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal theme-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Chat-Design')}>
-        <header className="modal-head"><h2>{T('Chat-Design')}</h2><button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button></header>
-        <div className="modal-body">
+      <div className="modal theme-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Aussehen')}>
+        <header className="modal-head"><h2>{T('Aussehen')}</h2><button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button></header>
+        <div className="seg scope-seg" role="tablist">
+          <button className={scope === 'chat' ? 'on' : ''} onClick={() => setScope('chat')} role="tab" aria-selected={scope === 'chat'}>{T('Nur dieser Chat')}</button>
+          <button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')} role="tab" aria-selected={scope === 'all'}>{T('Alle Chats')}</button>
+        </div>
+        {scope === 'all' ? <div className="modal-body ios-settings look-all"><BubbleSection nets={[]} /></div> : <div className="modal-body">
           <div className="look-preview" style={{ background: bgCss }}>
             <span className="pv in">{T('Hast du heute Abend Zeit? 🍕')}</span>
             <span className="pv out" style={{ background: color, color: ink(color) }}>{T('Klar, um acht bei dir?')}</span>
@@ -45,8 +51,8 @@ export function ChatThemeSheet({ chat, onClose }: { chat: Chat; onClose: () => v
               </button>
             ))}
           </div>
-          <p className="muted small">{T('Gilt nur für diesen Chat und dieses Gerät. „Wie überall“ nimmt die Einstellungen aus Darstellung.')}</p>
-        </div>
+          <p className="muted small">{T('Gilt nur für diesen Chat. „Wie überall“ nimmt das, was unter „Alle Chats“ eingestellt ist.')}</p>
+        </div>}
       </div>
     </div>
   );

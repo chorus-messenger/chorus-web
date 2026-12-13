@@ -1235,5 +1235,19 @@
  "Oben angeheftet": "Pinned to top",
  "Nicht mehr gemerkt": "Removed from saved",
  "Herunterladen": "Download",
- "Für alle gelöscht": "Deleted for everyone"
+ "Für alle gelöscht": "Deleted for everyone",
+ "Auf allen Geräten gleich": "Same on all devices",
+ "Nur dieses Gerät": "This device only",
+ "Wird in deinem Profil gespeichert": "Saved in your profile",
+ "Farben, Schrift, Hintergründe, Chat-Designs und Schalter gelten dann auf iPhone, iPad und Computer gleich.": "Colors, text size, backgrounds, chat looks and switches are then the same on iPhone, iPad and computer.",
+ "Schriftgröße": "Text size",
+ "Kleiner": "Smaller",
+ "Größer": "Larger",
+ "Standard": "Default",
+ "Für Chatliste, Nachrichten und Eingabefeld": "For chat list, messages and input field",
+ "Für Knöpfe, Markierungen und deine Sprechblasen.": "For buttons, highlights and your bubbles.",
+ "Ein eigenes Aussehen für einzelne Chats: im Chat oben rechts → „Aussehen“.": "A custom look for single chats: in the chat, top right → “Appearance”.",
+ "Aussehen": "Appearance",
+ "Nur dieser Chat": "This chat only",
+ "Gilt nur für diesen Chat. „Wie überall“ nimmt das, was unter „Alle Chats“ eingestellt ist.": "Applies to this chat only. “Like everywhere” uses what is set under “All chats”."
 }
