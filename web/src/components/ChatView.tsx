@@ -120,6 +120,24 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
     api.allowedReactions(menuChat).then((r) => { allowedCache.set(menuChat, r.allowed); setAllowedTick((t) => t + 1); }).catch(() => allowedCache.delete(menuChat));
   }, [menuChat]);
   const [headMenu, setHeadMenu] = useState(false);
+  const headMenuRef = useRef<HTMLDivElement>(null);
+  // Schließen bei Tipp/Klick außerhalb. Eine .menu-catcher-Fläche geht hier nicht: der Glas-Kopf
+  // (backdrop-filter) ist Bezugsrahmen für position:fixed, die Fläche deckte nur den Kopf ab.
+  useEffect(() => {
+    if (!headMenu) return;
+    const swallow = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+    const down = (e: PointerEvent) => {
+      if (headMenuRef.current?.contains(e.target as Node)) return;
+      setHeadMenu(false);
+      // Der Tipp schließt nur das Menü und löst darunter nichts aus (wie vorher die Fangfläche)
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setHeadMenu(false); } };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key, true); };
+  }, [headMenu]);
   // Notizen an mich: Lebensdauer neuer Notizen (gilt für alle Geräte)
   const notes = chat.network === 'notes';
   const [ttl, setTtl] = useState(0);
@@ -477,9 +495,8 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
         </button>
         {side && <button className={`icon-btn side-toggle${side.on ? ' on' : ''}`} onClick={side.toggle} aria-label={T('Infos zum Chat')} title={side.on ? T('Infospalte ausblenden') : T('Infospalte einblenden')}><Icon name="info" /></button>}
         <button className={`icon-btn ai-compose ${aiOpen ? 'on' : ''}`} onClick={() => setAiOpen((v) => !v)} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="sparkle" /></button>
-        <div className="menu-wrap">
+        <div className="menu-wrap" ref={headMenuRef}>
           <button className="icon-btn" onClick={() => setHeadMenu((v) => !v)} aria-label={T('Chat-Menü')}><Icon name="more" /></button>
-          {headMenu && <div className="menu-catcher" onClick={() => setHeadMenu(false)} onTouchStart={() => setHeadMenu(false)} />}
           {headMenu && (
             <div className="menu right">
               <button onClick={() => { setHeadMenu(false); onPatchChat({ pinned: !chat.pinned }); }}><Icon name="pin" size={18} />{chat.pinned ? T('Nicht mehr anheften') : T('Anheften')}</button>
