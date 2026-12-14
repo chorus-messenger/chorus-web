@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
-import { attachmentUrl, mailHtmlUrl, type Message } from '../api';
+import { attachmentUrl, type Message } from '../api';
 import { fileSize } from '../util';
 import { useStorage } from '../storageState';
 import { openSaveAs } from './NextcloudBrowser';
@@ -46,8 +46,6 @@ type Req = { m: Message; i: number };
 const subs = new Set<(r: Req) => void>();
 /** Datei aus dem Chat in der App ansehen statt zur Datei-Adresse zu springen */
 export const openFile = (m: Message, i: number) => subs.forEach((f) => f({ m, i }));
-/** E-Mail im Original (HTML) ansehen */
-export const openMail = (m: Message) => openFile(m, -1);
 
 /** Datei-Vorschau über dem Chat: PDF, Text oder Datei-Infos; Schließen führt immer zurück */
 export function FileViewer() {
@@ -64,39 +62,7 @@ export function FileViewer() {
   }, [open]);
   const close = () => { if (history.state?.fileViewer) history.back(); else setReq(null); };
   if (!req) return null;
-  if (req.i < 0) return <MailViewer key={req.m.id} m={req.m} close={close} />;
   return <Viewer key={`${req.m.id}:${req.i}`} m={req.m} i={req.i} close={close} />;
-}
-
-/** Original-Mail in einem iframe ohne Skripte; breite Layouts (600 px) werden auf die Bildschirmbreite verkleinert */
-function MailViewer({ m, close }: { m: Message; close: () => void }) {
-  const [html, setHtml] = useState<string | null>(null);
-  const [err, setErr] = useState(false);
-  const ref = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    fetch(mailHtmlUrl(m)).then((r) => (r.ok ? r.text() : Promise.reject())).then(setHtml, () => setErr(true));
-  }, [m.id]);
-  const fit = () => {
-    const f = ref.current; const d = f?.contentDocument;
-    if (!f || !d?.documentElement) return;
-    const de = d.documentElement as HTMLElement;
-    de.style.zoom = '';
-    const w = f.clientWidth; const sw = de.scrollWidth;
-    if (sw > w + 2) de.style.zoom = String(w / sw);
-  };
-  return (
-    <div className="fileview">
-      <div className="fileview-bar">
-        <button className="icon-btn" onClick={close} aria-label={T('Zurück zum Chat')} title={T('Zurück zum Chat')}><Icon name="close" /></button>
-        <div className="fileview-title"><b>{m.senderName}</b><small>{new Date(m.ts).toLocaleString()}</small></div>
-      </div>
-      <div className="fileview-body mail">
-        {err ? <div className="fileview-info"><small className="muted">{T('Das Original dieser E-Mail ist nicht verfügbar.')}</small></div>
-          : html === null ? <div className="fileview-info"><small className="muted">{T('Wird geladen …')}</small></div>
-          : <iframe ref={ref} srcDoc={html} title="E-Mail" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" onLoad={() => { fit(); setTimeout(fit, 400); }} />}
-      </div>
-    </div>
-  );
 }
 
 const DOCX = /\.docx$/i;

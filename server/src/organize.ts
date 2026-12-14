@@ -12,7 +12,7 @@ export interface OrganizeSettings {
   /** Adressbuch: leer = aus, „all“ = alle, sonst Pfad */
   contacts: string; contactsName: string; contactsAt: number;
   /** iCloud (Apple-ID + app-spezifisches Passwort) und eigener CalDAV/CardDAV-Server; home/cardHome = gefundene Sammlungen (volle URL) */
-  icloud: DavAccount & { mail?: string };
+  icloud: DavAccount;
   caldav: DavAccount;
 }
 export interface DavAccount { url: string; user: string; pass: string; home: string; cardHome?: string }
@@ -22,7 +22,7 @@ const DEFAULTS: OrganizeSettings = { contacts: '', contactsName: '', contactsAt:
 export interface OrganizePublic {
   nextcloud: boolean; calendar: string; calendarName: string; tasks: string; tasksName: string;
   contacts: string; contactsName: string; contactsAt: number; contactsCount: number;
-  icloud: DavPublic & { mail: string | null };
+  icloud: DavPublic;
   caldav: DavPublic;
   bring: { email: string; hasPass: boolean; list: string; listName: string; enabled: boolean };
 }
@@ -56,7 +56,7 @@ export class Organize {
     return {
       nextcloud: this.storage().publicSettings().nextcloud.enabled,
       calendar: s.calendar, calendarName: s.calendarName, tasks: s.tasks, tasksName: s.tasksName,
-      icloud: { ...davPublic(s.icloud), mail: this.icloudMail() },
+      icloud: davPublic(s.icloud),
       caldav: davPublic(s.caldav),
       contacts: s.contacts, contactsName: s.contactsName, contactsAt: s.contactsAt, contactsCount: s.contacts ? this.store.contactCount() : 0,
       bring: { email: b.email, hasPass: !!b.pass, list: b.list, listName: b.listName, enabled: !!(b.email && b.pass && b.list) },
@@ -86,13 +86,6 @@ export class Organize {
     return this.publicSettings();
   }
 
-  /** Verknüpftes iCloud-Postfach (Messenger E-Mail); ein schon vorhandenes iCloud-Postfach zählt automatisch dazu */
-  icloudMail(): string | null {
-    const id = this.settings.icloud.mail;
-    if (id && this.store.getAccountRow(id)) return id;
-    const row = this.store.listAccountRows().find((r) => r.network === 'email' && /(^|\.)mail\.me\.com$/i.test(String(JSON.parse(r.config)?.imapHost ?? '')));
-    return row?.id ?? null;
-  }
   // ---------- iCloud und eigener Server (CalDAV/CardDAV) ----------
   /** Zugang speichern und Kalender/Adressbücher suchen; null = trennen (Ziele dieser Quelle werden geleert) */
   async setDav(slot: Slot, p: { url?: unknown; user?: unknown; pass?: unknown } | null): Promise<OrganizePublic> {
@@ -100,7 +93,7 @@ export class Organize {
     if (!p) {
       const home = [cur[slot].home, cur[slot].cardHome].filter(Boolean) as string[];
       const mine = (h: string) => home.some((x) => h.startsWith(x));
-      cur[slot] = slot === 'icloud' ? { ...NO_DAV, mail: cur.icloud.mail } : { ...NO_DAV };
+      cur[slot] = { ...NO_DAV };
       if (mine(cur.calendar)) { cur.calendar = ''; cur.calendarName = ''; }
       if (mine(cur.tasks)) { cur.tasks = ''; cur.tasksName = ''; }
       if (mine(cur.contacts)) { cur.contacts = ''; cur.contactsName = ''; this.store.setSetting('organize', cur); this.contactsApi().clear(); }

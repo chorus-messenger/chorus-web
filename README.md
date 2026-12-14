@@ -5,7 +5,7 @@
 <h1 align="center">Chorus</h1>
 
 <p align="center">
-  <b>Signal, WhatsApp, Telegram and email in one calm, self-hosted inbox.</b><br />
+  <b>Signal, WhatsApp and Telegram in one calm, self-hosted inbox.</b><br />
   End-to-end on your own server · encrypted at rest · installable as an app on your phone
 </p>
 
@@ -42,7 +42,7 @@ The interface is deliberately quiet and iOS-like: soft colours, smooth motion an
 ## Features
 
 ### Messaging
-- **One inbox** for Signal, WhatsApp, Telegram and **email** (IMAP/SMTP: each sender becomes a contact, each subject a chat), filterable by messenger (combine several) or "unread"
+- **One inbox** for Signal, WhatsApp and Telegram, filterable by messenger (combine several) or "unread"
 - Replies, reactions, editing, deleting, forwarding (also across messengers), read receipts, pinned and muted chats, drafts per chat
 - **@-mentions** in groups: type @ to pick a member; Signal, WhatsApp and Telegram receive a real mention that notifies the person
 - **Swipe gestures** on the phone: left to delete, right to archive, far right for read/unread. Long-press for multi-select
@@ -133,7 +133,6 @@ docker compose build && docker run --rm -p 8080:8080 -e DEMO=1 chorus-chorus
 | --- | --- | --- |
 | **Signal** | Scan a QR code (Signal → Settings → Linked devices → +) | Runs as a linked device via [signal-cli](https://github.com/AsamK/signal-cli). Signal doesn't transfer old history, so you see everything from the moment of linking. |
 | **WhatsApp** | Scan a QR code or enter a pairing code | Uses the unofficial [Baileys](https://github.com/WhiskeySockets/Baileys) library. **Unofficial clients violate WhatsApp's terms of service and accounts can be banned.** Bans are rare for normal personal use and mostly hit accounts that send bulk or automated messages or are brand new, but they can't be ruled out. Chorus shows this warning and asks for confirmation before linking. Use at your own risk and open WhatsApp on your phone at least every 14 days. |
-| **Email** | Address and (app) password; IMAP/SMTP servers are detected for common providers | Gmail, iCloud and Yahoo need an app password. Newsletters are hidden by default. |
 | **Telegram** | Create an app at [my.telegram.org/apps](https://my.telegram.org/apps), enter `api_id` and `api_hash`, then log in by QR code or phone number | Uses [GramJS](https://github.com/gram-js/gramjs). |
 
 ## Configuration
@@ -158,7 +157,6 @@ Browser / PWA (React 19, Vite)  ──HTTPS/WebSocket──▶  Chorus server (N
                                                         ├─ WhatsApp  → Baileys
                                                         ├─ Telegram  → GramJS
                                                         ├─ Vault     → SQLCipher + AES-GCM files
-                                                        ├─ Email     → IMAP/SMTP (ImapFlow, Nodemailer)
                                                         └─ AI        → Anthropic or OpenAI-compatible API, ElevenLabs (optional)
 ```
 

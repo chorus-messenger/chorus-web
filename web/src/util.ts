@@ -5,7 +5,6 @@ export const NETWORKS: Record<Network, { name: string; short: string; color: str
   telegram: { name: 'Telegram', short: 'T', color: 'var(--net-telegram)' },
   signal: { name: 'Signal', short: 'S', color: 'var(--net-signal)' },
   whatsapp: { name: 'WhatsApp', short: 'W', color: 'var(--net-whatsapp)' },
-  email: { name: T('E-Mail'), short: '@', color: 'var(--net-email)' },
   demo: { name: 'Demo', short: 'D', color: 'var(--net-demo)' },
   notes: { name: T('Notizen'), short: '✎', color: 'var(--net-notes)' },
 };
@@ -69,4 +68,3 @@ export function isOnlyEmoji(text: string): boolean {
 /** „Niederländisch“ → „Niederländischen“ (für „Aus dem …“) */
 export const adjLang = (n: string) => (/e$/.test(n) ? n + 'n' : /isch$/.test(n) ? n + 'en' : n);
 
-/** E-Mails vor dem Löschen bestätigen lassen? Standard aus, je Gerät. */
