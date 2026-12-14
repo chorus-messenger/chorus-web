@@ -207,6 +207,35 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   const [showPlanned, setShowPlanned] = useState(false);
   const [remindFor, setRemindFor] = useState<Message | null>(null);
   const [snoozeAsk, setSnoozeAsk] = useState(false);
+  // Schwebendes Datum oben beim Scrollen (Tag der obersten sichtbaren Nachricht); nach 1,2 s Ruhe ausblenden.
+  // Ausgeblendet, solange der echte Trenner dieses Tages direkt darunter zu sehen ist (sonst doppelt).
+  const [dayFloat, setDayFloat] = useState<{ text: string; on: boolean }>({ text: '', on: false });
+  const dayTimer = useRef(0);
+  const dayRaf = useRef(0);
+  const userScroll = useRef(0);
+  useEffect(() => {
+    const el = scroller.current; if (!el) return;
+    const mark = () => { userScroll.current = Date.now(); };
+    for (const ev of ['touchmove', 'wheel', 'keydown']) el.addEventListener(ev, mark, { passive: true });
+    return () => { for (const ev of ['touchmove', 'wheel', 'keydown']) el.removeEventListener(ev, mark); };
+  }, []);
+  const updateDayFloat = (el: HTMLElement) => {
+    cancelAnimationFrame(dayRaf.current);
+    dayRaf.current = requestAnimationFrame(() => {
+      const topH = parseFloat(getComputedStyle(el).getPropertyValue('--top-h')) || 0;
+      const line = el.scrollTop + topH + 8;
+      let text = '', next: HTMLElement | null = null;
+      for (const d of el.querySelectorAll<HTMLElement>('.day')) {
+        if (d.offsetTop <= line) text = d.textContent ?? ''; else { next = d; break; }
+      }
+      // Der nächste Trenner rückt gerade an die Anzeige heran: Platz machen
+      const near = !!next && next.offsetTop - line < 28;
+      const show = !!text && !near && Date.now() - userScroll.current < 1500; // nur bei eigenem Scrollen, nicht beim Öffnen
+      setDayFloat((p) => (p.text === text && p.on === show ? p : { text, on: show }));
+      clearTimeout(dayTimer.current);
+      dayTimer.current = window.setTimeout(() => setDayFloat((p) => (p.on ? { ...p, on: false } : p)), 1200);
+    });
+  };
   const [forward, setForward] = useState<Message | null>(null);
   const tr = chat.translate;
   const [trSheet, setTrSheet] = useState(false);
@@ -257,6 +286,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
 
   const onScroll = useCallback(async () => {
     const el = scroller.current!;
+    updateDayFloat(el);
     prevHeight.current = el.scrollHeight;
     setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
     // Ältere Nachrichten nachladen. Gibt es keine mehr (z. B. Signal ohne alten Verlauf), nicht immer wieder fragen:
@@ -450,6 +480,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
               <button className="icon-btn small" onClick={() => setMissed(null)} aria-label={T('Ausblenden')}><Icon name="close" size={13} /></button></div>
       )}
       {loadingOld && <div className="loading-old floating">{T('Lade ältere Nachrichten …')}</div>}
+      <div className={`day-float${dayFloat.on ? ' on' : ''}`} aria-hidden>{dayFloat.text}</div>
       <div className="messages" ref={scroller} onScroll={onScroll} onWheel={() => { anchorNew.current = false; }} onTouchStart={touchStart} onTouchMove={touchMove}>
         <div className="messages-inner" ref={inner}>
         {!messages && <div className="skel-chat" aria-label={T('Lade …')}>{[62, 40, 75, 52, 30, 68].map((w, i) => <i key={i} className={i % 3 === 1 ? 'out' : ''} style={{ width: `${w}%` }} />)}</div>}
