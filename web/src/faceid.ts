@@ -53,8 +53,35 @@ async function aesKey(secret: ArrayBuffer): Promise<CryptoKey> {
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('chorus-faceid'), info: new Uint8Array() }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-/** Einschalten: Passkey anlegen, Schlüssel damit versiegeln. Wirft verständliche Fehler. */
+/** Angelegter Passkey, dessen Geheimnis noch fehlt (Safari will für die zweite Abfrage einen neuen Tipp) */
+let pending: { pid: string; credId: Uint8Array<ArrayBuffer>; salt: Uint8Array<ArrayBuffer> } | null = null;
+
+function mapErr(e: any): Error {
+  if (e?.message === 'PRF') return new Error('kein-prf');
+  if (e?.name === 'NotAllowedError') return new Error('abgebrochen');
+  return new Error(e?.name && e.name !== 'Error' ? `${e.name}: ${e.message}` : e?.message ?? String(e));
+}
+
+async function seal(pid: string, credId: Uint8Array<ArrayBuffer>, salt: Uint8Array<ArrayBuffer>, secret: ArrayBuffer, vaultKey: string) {
+  const iv = rnd(12);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(secret), new TextEncoder().encode(vaultKey));
+  const sealed: Sealed = { cred: b64(credId), salt: b64(salt), iv: b64(iv), ct: b64(ct) };
+  await tx('readwrite', (s) => s.put(sealed, slot(pid)));
+}
+
+/**
+ * Einschalten: Passkey anlegen, Schlüssel damit versiegeln. Wirft verständliche Fehler:
+ * „kein-prf“ (Passkey-Anbieter kann kein PRF, z. B. fremder Passwort-Manager), „abgebrochen“,
+ * „bestaetigen“ (Passkey angelegt, aber Safari braucht für die Face-ID-Abfrage einen weiteren Tipp → erneut aufrufen).
+ */
 export async function enableFaceId(pid: string, userName: string, vaultKey: string): Promise<void> {
+  if (pending?.pid === pid) { // zweiter Tipp: nur noch das Geheimnis holen
+    const { credId, salt } = pending;
+    let secret: ArrayBuffer;
+    try { secret = await prfSecret(credId, salt); } catch (e: any) { throw mapErr(e); }
+    pending = null;
+    return seal(pid, credId, salt, secret, vaultKey);
+  }
   const salt = rnd(32);
   let cred: PublicKeyCredential | null;
   try {
@@ -66,20 +93,24 @@ export async function enableFaceId(pid: string, userName: string, vaultKey: stri
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
         authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'preferred', userVerification: 'required' },
         timeout: 60_000,
-        extensions: { prf: {} } as AuthenticationExtensionsClientInputs,
+        // eval schon beim Anlegen: iCloud-Schlüsselbund (iOS 18+) und Chrome liefern das Geheimnis dann sofort, ohne zweite Abfrage
+        extensions: { prf: { eval: { first: salt } } } as AuthenticationExtensionsClientInputs,
       },
     }) as PublicKeyCredential | null;
-  } catch (e: any) { throw new Error(e?.name === 'NotAllowedError' ? 'abgebrochen' : e?.message ?? String(e)); }
+  } catch (e: any) { throw mapErr(e); }
   if (!cred) throw new Error('abgebrochen');
-  const prfOk = (cred.getClientExtensionResults() as any)?.prf?.enabled;
-  if (prfOk === false) throw new Error('kein-prf');
+  const prf = (cred.getClientExtensionResults() as any)?.prf;
+  if (prf?.enabled === false) throw new Error('kein-prf');
   const credId = new Uint8Array(cred.rawId);
-  let secret: ArrayBuffer;
-  try { secret = await prfSecret(credId, salt); } catch (e: any) { throw new Error(e?.message === 'PRF' ? 'kein-prf' : e?.name === 'NotAllowedError' ? 'abgebrochen' : e?.message ?? String(e)); }
-  const iv = rnd(12);
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(secret), new TextEncoder().encode(vaultKey));
-  const sealed: Sealed = { cred: b64(credId), salt: b64(salt), iv: b64(iv), ct: b64(ct) };
-  await tx('readwrite', (s) => s.put(sealed, slot(pid)));
+  const first = prf?.results?.first as ArrayBuffer | undefined;
+  if (first) return seal(pid, credId, salt, first, vaultKey);
+  try { return await seal(pid, credId, salt, await prfSecret(credId, salt), vaultKey); }
+  catch (e: any) {
+    const m = mapErr(e);
+    if (m.message === 'kein-prf') throw m;
+    pending = { pid, credId, salt }; // meist fehlende Nutzergeste in Safari → ein weiterer Tipp genügt
+    throw new Error('bestaetigen');
+  }
 }
 
 /** Entsperren: Face ID abfragen und den Tresor-Schlüssel zurückgeben */

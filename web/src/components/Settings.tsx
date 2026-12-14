@@ -514,7 +514,8 @@ function FaceIdSection({ pid, name }: { pid: string; name: string }) {
       setOn(true); setNeedPw(false); setPw('');
       setMsg(T('Eingeschaltet. Beim nächsten Öffnen entsperrst du Chorus mit Face ID bzw. Touch ID.'));
     } catch (e: any) {
-      setMsg(e.message === 'kein-prf' ? T('Dieses Gerät kann das hier noch nicht (nötig: iPhone/iPad ab iOS 18, aktuelles Safari oder Chrome).')
+      setMsg(e.message === 'kein-prf' ? T('Der Passkey wurde bei einem Anbieter gespeichert, der das nicht kann. Auf dem iPhone: Einstellungen › Allgemein › AutoFill & Passwörter › „Passwörter“ einschalten und beim Speichern des Passkeys „Passwörter“ (iCloud-Schlüsselbund) wählen.')
+        : e.message === 'bestaetigen' ? T('Passkey angelegt. Tippe den Schalter noch einmal an, um Face ID zu bestätigen.')
         : e.message === 'abgebrochen' ? T('Abgebrochen.') : e.message ?? String(e));
     } finally { setBusy(false); }
   };
