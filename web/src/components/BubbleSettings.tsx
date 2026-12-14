@@ -68,7 +68,7 @@ export function BubbleSection({ nets }: { nets: Network[] }) {
     <div className="look-preview" style={{ background: chatBgCss(bg) || undefined }}>
       <span className="day"><span>{T('Heute')}</span></span>
       <span className="pv in">{T('Hast du heute Abend Zeit? 🍕')}</span>
-      <span className="pv out" style={{ background: outColor, color: ink(outColor) }}>{T('Klar, um acht bei dir?')}</span>
+      <span className="pv out" style={{ background: outColor, color: ink(outColor), ['--pv' as string]: outColor }}>{T('Klar, um acht bei dir?')}</span>
     </div>
 
     <div className="ios-card">
