@@ -5,8 +5,10 @@ import { Icon } from './Icon';
 import { T } from '../i18n';
 
 /** Schmale Leiste links (nur Desktop): Filter nach Messenger, Einstellungen */
-export function Rail({ filter, setFilter, accounts, chats, onSettings }: {
+export function Rail({ filter, setFilter, accounts, chats, onSettings, onHome, home }: {
   filter: Filter; setFilter: (f: Filter) => void; accounts: Account[]; chats: Chat[]; onSettings: () => void;
+  /** Zur Heute-Seite (Chat schließen); home = sie ist gerade zu sehen */
+  onHome: () => void; home: boolean;
 }) {
   const nets = [...new Set(accounts.map((a) => a.network))];
   const unread = (f: 'all' | Chat['network']) => chats.filter((c) => !c.muted && !c.archived && (f === 'all' || c.network === f)).reduce((n, c) => n + c.unread, 0);
@@ -14,6 +16,8 @@ export function Rail({ filter, setFilter, accounts, chats, onSettings }: {
   const isAll = !filter.nets.length;
   return (
     <nav className="rail" aria-label={T('Messenger')}>
+      <button className={`rail-btn ${home ? 'on' : ''}`} onClick={onHome} title={T('Heute (Esc)')} aria-label={T('Heute')}><Icon name="home" /></button>
+      <div className="rail-sep" />
       <button className={`rail-btn ${isAll ? 'on' : ''}`} onClick={() => only(null)} title={T('Alle Chats')}>
         <Icon name="inbox" />
         {unread('all') > 0 && <span className="rail-badge">{unread('all') > 99 ? '99+' : unread('all')}</span>}
