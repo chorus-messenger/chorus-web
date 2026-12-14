@@ -1860,3 +1860,14 @@ html.theme-pastel .today-name { background: var(--pastel-name); -webkit-backgrou
 html.theme-pastel .today-card h3 { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
 html.theme-pastel .today-card h3 .icon { box-sizing: content-box; padding: 7px; border-radius: 10px; color: #fff; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 55%, #3b82f6), var(--accent)); }
 html.theme-pastel .today-grid { gap: 18px; }
+
+/* Scrollbalken nur während des Scrollens (Overlay-Gefühl wie macOS/iOS).
+   main.tsx setzt data-scrolling am scrollenden Element und nimmt es nach kurzer Pause wieder weg. */
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+[data-scrolling] { scrollbar-color: color-mix(in srgb, var(--ink) 30%, transparent) transparent; }
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+  [data-scrolling]::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--ink) 30%, transparent); }
+}
