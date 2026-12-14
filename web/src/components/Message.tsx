@@ -31,7 +31,10 @@ export function previewOf(m: Message): string {
 /** Wischweg, ab dem eine Blase beim Loslassen auslöst */
 const SWIPE = 56;
 
-export const MessageBubble = memo(function MessageBubble({ m, album, group, showName, senderAvatar, replied, onAction, onReact, onJump, onSwipe, onReactions, onTranscribe, onSummarize, reminder, trLang }: {
+/** Schnellreaktionen in der Leiste beim Überfahren (Computer, iPad mit Maus) */
+const HOVER_REACT = ['❤️', '👍', '😂'];
+
+export const MessageBubble = memo(function MessageBubble({ m, album, group, showName, senderAvatar, replied, onAction, onReact, onJump, onSwipe, onReactions, onTranscribe, onSummarize, reminder, trLang, selecting, selected, onSelect }: {
   m: Message; group: boolean; showName: boolean; replied?: Message | null;
   /** Mehrere kurz nacheinander geschickte Foto-Nachrichten desselben Absenders, als eine Blase gezeigt (m = erste) */
   album?: Message[];
@@ -53,6 +56,11 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
   /** Sprachnachricht in einem Satz (transkribiert bei Bedarf vorher) */
   onSummarize?: (m: Message) => Promise<void>;
   /** Dezenter Hinweis „Termin/Aufgabe/Einkauf“ (lokal erkannt), Tipp öffnet das Erkennen */
+  /** Mehrfachauswahl läuft: Klick wählt aus statt zu öffnen */
+  selecting?: boolean;
+  selected?: boolean;
+  /** Auswählen per Klick (in der Auswahl) oder Shift-/⌘-Klick; range = Shift (alles bis zur letzten Auswahl) */
+  onSelect?: (msgs: Message[], range: boolean) => void;
 }) {
   const press = useRef<number | null>(null);
   const [showHist, setShowHist] = useState(false);
@@ -122,12 +130,28 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
     groups.set(r.emoji, g);
   }
   const myReaction = m.reactions.find((r) => r.fromMe)?.emoji ?? null;
+  // Übersetzung: darunter (Handy) bzw. auf großen Bildschirmen neben dem Original (zwei Spalten, per CSS)
+  const trNode = m.translation ? (() => {
+    // Eigene, übersetzt gesendete Nachricht: darunter steht das deutsche Original. Sonst die deutsche Übersetzung.
+    const orig = m.fromMe && !m.translationFrom;
+    const from = m.translationFrom ? adjLang(m.translationFrom) : trLang;
+    return <div className={`translation ${orig ? 'orig' : ''}`}><Icon name="globe" size={13} /> <span>{orig ? <><small>{T('Original')}</small>{m.translation}</> : <>{from && <small>{T('Aus dem')}{' '}{from}</small>}{m.translation}</>}</span></div>;
+  })() : null;
+  const pair = !!trNode && !!m.text && !big && !m.poll && !m.deleted;
 
   return (
-    <div ref={row} className={`msg ${m.fromMe ? 'out' : 'in'}${showName ? ' first' : ''}${senderAvatar !== undefined ? ' with-av' : ''}`} data-remote={m.remoteId} data-id={m.id}
-      onContextMenu={(e) => { e.preventDefault(); onAction(m, { x: e.clientX, y: e.clientY }); }}
+    <div ref={row} className={`msg ${m.fromMe ? 'out' : 'in'}${showName ? ' first' : ''}${senderAvatar !== undefined ? ' with-av' : ''}${selecting ? ' selecting' : ''}${selected ? ' sel' : ''}`} data-remote={m.remoteId} data-id={m.id}
+      onClickCapture={onSelect ? (e) => {
+        if (!selecting && !e.shiftKey && !e.metaKey && !e.ctrlKey) return;
+        if (!selecting && (e.target as HTMLElement).closest('.hover-actions, .reactions')) return;
+        e.preventDefault(); e.stopPropagation();
+        if (e.shiftKey) window.getSelection()?.removeAllRanges(); // Shift-Klick markiert sonst Text
+        onSelect(msgs, e.shiftKey);
+      } : undefined}
+      onContextMenu={(e) => { e.preventDefault(); if (selecting && onSelect) { onSelect(msgs, false); return; } onAction(m, { x: e.clientX, y: e.clientY }); }}
       onTouchStart={swStart} onTouchEnd={swEnd} onTouchMove={swMove} onTouchCancel={swEnd}
-      onDoubleClick={() => !m.deleted && onReact(m, myReaction === '❤️' ? null : '❤️')}>
+      onDoubleClick={() => !m.deleted && !selecting && onReact(m, myReaction === '❤️' ? null : '❤️')}>
+      {selecting && <span className={`msel-check ${selected ? 'on' : ''}`} aria-hidden="true">{selected && <Icon name="check" size={13} />}</span>}
       {onSwipe && <span className="sw-hint reply" aria-hidden="true"><Icon name="reply" size={18} /></span>}
       {onSwipe && <span className="sw-hint info" aria-hidden="true">{msgTime(last.ts)}</span>}
       {senderAvatar !== undefined && showName && <span className="msg-av"><Avatar name={m.senderName || '?'} src={senderAvatar} size={32} /></span>}
@@ -152,16 +176,11 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
           {m.attachments.map((a, i) => mosaic && isTile(a) ? null : <AttachmentView key={i} m={m} a={a} i={i} />)}
           {hasAudio(m) && <Transcript m={m} onTranscribe={onTranscribe} onSummarize={onSummarize} />}
           {m.poll ? <PollView m={m} /> : <>
-            {m.text && (big ? <BigEmoji text={m.text} /> : <div className="text">{linkify(m.text)}</div>)}
+            {m.text && (big ? <BigEmoji text={m.text} /> : pair ? <div className="tr-pair"><div className="text">{linkify(m.text)}</div>{trNode}</div> : <div className="text">{linkify(m.text)}</div>)}
             {m.text && !big && !m.attachments.length && !m.html && <LinkCard text={m.text} />}
           </>}
           {m.html && <button className="mail-orig" onClick={() => openMail(m)}><Icon name="file" size={14} />{T('Original-E-Mail ansehen')}</button>}
-          {m.translation && (() => {
-            // Eigene, übersetzt gesendete Nachricht: darunter steht das deutsche Original. Sonst die deutsche Übersetzung.
-            const orig = m.fromMe && !m.translationFrom;
-            const from = m.translationFrom ? adjLang(m.translationFrom) : trLang;
-            return <div className={`translation ${orig ? 'orig' : ''}`}><Icon name="globe" size={13} /> <span>{orig ? <><small>{T('Original')}</small>{m.translation}</> : <>{from && <small>{T('Aus dem')}{' '}{from}</small>}{m.translation}</>}</span></div>;
-          })()}
+          {!pair && trNode}
         </>}
         <span className="meta">
           {reminder && <span className="remind-tag" title={T('Erinnerung')}>⏰ {whenLabel(reminder)}</span>}
@@ -177,8 +196,10 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
             : <StatusIcon s={last.status} />)}
         </span>
       </div>
-      {!m.deleted && (
+      {!m.deleted && !selecting && (
         <div className="hover-actions">
+          {HOVER_REACT.map((e) => <button key={e} className={`icon-btn small hover-react${myReaction === e ? ' on' : ''}`} title={myReaction === e ? T('Reaktion entfernen') : T('Mit {0} reagieren', e)} onClick={() => onReact(m, myReaction === e ? null : e)}>{e}</button>)}
+          {onSwipe && <button className="icon-btn small" title={T('Antworten')} onClick={() => onSwipe(m, 'reply')}><Icon name="reply" size={18} /></button>}
           <button className="icon-btn small" title={T("Reagieren")} onClick={(e) => onAction(m, { x: e.clientX, y: e.clientY })}><Icon name="smile" size={18} /></button>
           <button className="icon-btn small" title={T('Mehr')} onClick={(e) => onAction(m, { x: e.clientX, y: e.clientY })}><Icon name="more" size={18} /></button>
         </div>
@@ -254,12 +275,23 @@ function Mosaic({ tiles, lead }: { tiles: { m: Message; a: Attachment; i: number
   );
 }
 
+/** Bild aus Chorus herausziehen (Schreibtisch, Finder, andere App): Chrome legt per DownloadURL die Originaldatei ab, sonst gibt es den Link */
+export const dragOut = (m: Message, i: number) => (e: React.DragEvent) => {
+  const a = m.attachments[i]; if (!a) return;
+  const url = new URL(attachmentUrl(m, i), location.href).href;
+  const name = (a.name || 'bild').replace(/:/g, '_');
+  e.dataTransfer.setData('DownloadURL', `${a.mime || 'application/octet-stream'}:${name}:${url}`);
+  e.dataTransfer.setData('text/uri-list', url);
+  e.dataTransfer.setData('text/plain', url);
+  e.dataTransfer.effectAllowed = 'copy';
+};
+
 /** Kleine Vorschau vom Server (?thumb=1); falls es keine gibt, das Original */
 export function MediaThumb({ m, a, i }: { m: Message; a: Attachment; i: number }) {
   const [failed, setFailed] = useState(false);
   if (failed && a.kind === 'video') return <><video src={`${attachmentUrl(m, i)}#t=0.1`} muted playsInline preload="metadata" onLoadedData={loaded} onLoadedMetadata={loaded} onError={loaded} /><MediaSpin /><span className="gallery-play"><Icon name="play" size={18} /></span></>;
   return <>
-    <img src={failed ? attachmentUrl(m, i) : thumbUrl(m, i)} alt="" loading="lazy" decoding="async" onLoad={loaded} onError={(e) => failed ? loaded(e) : setFailed(true)} />
+    <img src={failed ? attachmentUrl(m, i) : thumbUrl(m, i)} alt="" loading="lazy" decoding="async" draggable onDragStart={dragOut(m, i)} onLoad={loaded} onError={(e) => failed ? loaded(e) : setFailed(true)} />
     <MediaSpin />
     {a.kind === 'video' && <span className="gallery-play"><Icon name="play" size={18} /></span>}
   </>;
@@ -286,7 +318,7 @@ export function AttachmentView({ m, a: raw, i }: { m: Message; a: Attachment; i:
     return (
       <a className={`att-img ${a.kind}`} href={pending ? undefined : url} style={sized}
         onClick={(e) => { e.preventDefault(); if (!pending) openLightbox({ src: url, name: a.name, download: attachmentUrl(m, i, true), ref: { m, i } }); }}>
-        {!pending && <><img src={/^image\/gif/i.test(a.mime) ? url : thumbUrl(m, i)} alt={a.name} loading="lazy" decoding="async" onLoad={loaded} onError={() => setFailed(true)} /><MediaSpin /></>}
+        {!pending && <><img src={/^image\/gif/i.test(a.mime) ? url : thumbUrl(m, i)} alt={a.name} loading="lazy" decoding="async" draggable onDragStart={dragOut(m, i)} onLoad={loaded} onError={() => setFailed(true)} /><MediaSpin /></>}
       </a>
     );
   }

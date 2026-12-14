@@ -27,20 +27,29 @@ import { ReactionSheet } from './ReactionSheet';
 import { ForwardSheet } from './ForwardSheet';
 import { outbox, useOutbox, type Outgoing } from '../outbox';
 import { rise, takeRise } from '../sendAnim';
-import { T } from '../i18n';
+import { T, locale } from '../i18n';
 import { animoji, useTypingAny } from '../effects';
 
 const TTLS: [number, string][] = [[0, T('Nie')], [3600, T('1 Std.')], [86400, T('1 Tag')], [7 * 86400, T('1 Woche')], [30 * 86400, T('30 Tage')]];
 
 /** „Englisch“ → „Englischen“ (aus dem Englischen) */
 
-export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove }: {
+export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove, solo, side }: {
+  /** Große Bildschirme: Kontextspalte rechts ein-/ausblenden */
+  side?: { on: boolean; toggle: () => void };
+  /** Chat läuft in einem eigenen Fenster (Zurück schließt das Fenster) */
+  solo?: boolean;
   chat: Chat; account?: Account; messages?: Message[]; onBack: () => void; loadOlder: () => Promise<boolean>;
   linked?: Chat[]; accounts?: Account[]; focus?: { id: string; remoteId: string; n: number } | null; planned?: Planned[];
   onGallery?: () => void; onOpenMessage?: (m: Message) => void; onRemove: () => void;
   onPatchChat: (p: Partial<Pick<Chat, 'pinned' | 'muted' | 'archived'>>) => Promise<void>; onChat: (c: Chat) => void;
 }) {
   const [contact, setContact] = useState(false);
+  useEffect(() => { // „Profil“ in der Kontextspalte
+    const h = (e: Event) => { if ((e as CustomEvent<string>).detail === chat.id) setContact(true); };
+    window.addEventListener('chorus:contact', h);
+    return () => window.removeEventListener('chorus:contact', h);
+  }, [chat.id]);
   // Nachrichten, deren Löschen noch rückgängig gemacht werden kann, schon ausblenden
   const hiddenIds = useUndoHidden();
   const messages = useMemo(() => hiddenIds.size && allMessages ? allMessages.filter((m) => !hiddenIds.has(m.id)) : allMessages, [allMessages, hiddenIds]);
@@ -145,7 +154,22 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [aiOpen]);
-  const [inject, setInject] = useState<{ text: string; n: number } | null>(null);
+  const [inject, setInject] = useState<{ text: string; n: number; append?: boolean } | null>(null);
+  // Von außen (Kontextspalte, Heute-Seite) Text ins Eingabefeld geben
+  useEffect(() => {
+    const h = (e: Event) => { const d = (e as CustomEvent<{ chatId: string; text: string; append?: boolean }>).detail; if (d?.chatId === chat.id) setInject({ text: d.text, append: d.append, n: Date.now() }); };
+    window.addEventListener('chorus:inject', h);
+    return () => window.removeEventListener('chorus:inject', h);
+  }, [chat.id]);
+  // Mehrfachauswahl (Shift-/⌘-Klick oder „Auswählen“ im Menü): null = keine Auswahl
+  const [sel, setSel] = useState<Set<string> | null>(null);
+  const selAnchor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sel) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.overlay, .modal-bg')) { e.preventDefault(); setSel(null); } };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [sel]);
   const [draftEmpty, setDraftEmpty] = useState(true);
   const ai = useAi();
   // Transkribieren ist ein ausdrücklicher Klick pro Nachricht: braucht nur den ElevenLabs-Schlüssel, nicht die KI-Freigabe des Chats
@@ -236,7 +260,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
       dayTimer.current = window.setTimeout(() => setDayFloat((p) => (p.on ? { ...p, on: false } : p)), 1200);
     });
   };
-  const [forward, setForward] = useState<Message | null>(null);
+  const [forward, setForward] = useState<Message[] | null>(null);
   const tr = chat.translate;
   const [trSheet, setTrSheet] = useState(false);
   const [themeSheet, setThemeSheet] = useState(false);
@@ -409,6 +433,25 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
     document.querySelector<HTMLTextAreaElement>('.composer-wrap textarea:not(:disabled)')?.focus();
   }, []);
 
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const select = useCallback((ms: Message[], range: boolean) => {
+    const ids = ms.map((x) => x.id);
+    setSel((cur) => {
+      const next = new Set(cur ?? []);
+      const list = shownRef.current ?? [];
+      const a = selAnchor.current ? list.findIndex((x) => x.id === selAnchor.current) : -1;
+      const b = list.findIndex((x) => x.id === ids[0]);
+      if (range && a >= 0 && b >= 0) {
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) if (!list[i].deleted) next.add(list[i].id);
+        for (const id of ids) next.add(id);
+      } else if (ids.every((id) => next.has(id))) ids.forEach((id) => next.delete(id));
+      else ids.forEach((id) => next.add(id));
+      selAnchor.current = ids[0];
+      return next.size ? next : null;
+    });
+  }, []);
+
   // Wie bei iMessage: Wer im Verlauf mit dem Finger nach unten wischt (also nach oben scrollt), schließt die Tastatur
   const touchY = useRef<number | null>(null);
   const touchStart = (e: React.TouchEvent) => { anchorNew.current = false; touchY.current = e.touches[0]?.clientY ?? null; };
@@ -432,6 +475,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
           <small>{chat.peer ? <><span className="dot" style={{ background: NETWORKS.email.color }} />{chat.peer.name !== chat.peer.id ? chat.peer.name : chat.peer.id}</> : multi ? linked.map((c) => <Fragment key={c.id}><span className="dot" style={{ background: NETWORKS[c.network].color }} />{NETWORKS[c.network].name} </Fragment>) : notes ? <>{T('Nur für dich, auf allen Geräten')}{ttl ? ` · ⏳ ${TTLS.find((x) => x[0] === ttl)?.[1] ?? ''}` : ''}</> : <><span className="dot" style={{ background: NETWORKS[chat.network].color }} />{NETWORKS[chat.network].name}{account && account.label !== NETWORKS[chat.network].name ? ` · ${account.label}` : ''}</>}{!connected && T(' · nicht verbunden')}{chat.quiet && <span title={T('Unsichtbar lesen')}> · 🔒</span>}{tr?.on && <span> · 🌐 {tr.langName ?? T('Übersetzung an')}</span>}{chat.autopilot?.on && <span className="autopilot-tag"> {T('· 🤖 Autobot (')}{chat.autopilot.max - chat.autopilot.used} {T('übrig)')}</span>}</small>
         </div>
         </button>
+        {side && <button className={`icon-btn side-toggle${side.on ? ' on' : ''}`} onClick={side.toggle} aria-label={T('Infos zum Chat')} title={side.on ? T('Infospalte ausblenden') : T('Infospalte einblenden')}><Icon name="info" /></button>}
         <button className={`icon-btn ai-compose ${aiOpen ? 'on' : ''}`} onClick={() => setAiOpen((v) => !v)} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="sparkle" /></button>
         <div className="menu-wrap">
           <button className="icon-btn" onClick={() => setHeadMenu((v) => !v)} aria-label={T('Chat-Menü')}><Icon name="more" /></button>
@@ -454,6 +498,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
               {ai?.features.text && <button onClick={() => { setHeadMenu(false); setAiOpen(true); }}><Icon name="sparkle" size={18} />{T('KI in diesem Chat')}</button>}
               </>}
               <button onClick={() => { setHeadMenu(false); setThemeSheet(true); }}><Icon name="palette" size={18} />{T('Aussehen')}</button>
+              {!solo && canPopout() && <button onClick={() => { setHeadMenu(false); popout(chat.id); onBack(); }}><Icon name="share" size={18} />{T('In eigenem Fenster öffnen')}</button>}
               {onGallery && <button onClick={() => { setHeadMenu(false); onGallery(); }}><Icon name="gallery" size={18} />{T('Medien, Dateien & Links')}</button>}
               <button onClick={() => { setHeadMenu(false); const on = !chat.archived; if (on) onBack(); undoable(on ? T('Archiviert') : T('Aus dem Archiv geholt'), () => onPatchChat({ archived: on }), { hide: on ? [chat.id] : [] }); }}><Icon name="archive" size={18} />{chat.archived ? T('Aus dem Archiv holen') : T('Archivieren')}</button>
               <a href={`/api/export?chat=${encodeURIComponent(chat.id)}`} download onClick={() => { setHeadMenu(false); flash(T('Export wird erstellt, der Download startet gleich …')); }}><Icon name="download" size={18} />{T('Chat herunterladen')}</a>
@@ -492,6 +537,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
             <MessageBubble m={m} album={album} group={group} showName={showName} senderAvatar={group && !m.fromMe ? senderAv[m.senderId] ?? null : undefined} replied={m.replyToRemoteId ? byRemote.get(m.replyToRemoteId) ?? null : undefined}
               reminder={reminders.get(m.id)} trLang={tr?.langName ? adjLang(tr.langName) : null}
               onAction={openMenu} onReact={react} onJump={jump} onSwipe={swipe} onReactions={showReactions}
+              onSelect={select} selecting={!!sel} selected={!!sel && (album ?? [m]).every((x) => sel.has(x.id))}
               onTranscribe={canTranscribe ? transcribe : undefined}
               onSummarize={ai?.features.text ? summarizeVoice : undefined} />
           </Fragment>
@@ -527,9 +573,12 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
         {!aiOpen && !editing && draftEmpty && ai?.features.text && ai.quickReplies !== false && chat.aiEnabled && (
           <QuickReplies chatId={chat.id} last={messages?.at(-1)} onUse={(t) => setInject({ text: t, n: Date.now() })} />
         )}
-        <Composer onEditLast={() => { const m = [...(messages ?? [])].reverse().find((x) => x.fromMe && !x.deleted && x.text && !x.attachments.length && x.status !== 'failed'); if (m) { setEditing(m); setReplyTo(null); } }} onEmpty={setDraftEmpty} chat={sendChat.id === chat.id ? chat : { ...sendChat, translate: chat.translate }} onPickLang={() => setTrSheet(true)} placeholder={multi ? T('Nachricht über {0}', NETWORKS[sendChat.network].name) : undefined} draftId={chat.id} serverDraft={{ text: chat.draft ?? null, ts: chat.draftTs ?? null }} onInfo={flash} onResize={() => { const el = scroller.current; if (el && bottomRef.current) el.scrollTop = el.scrollHeight; }} disabled={!connected} replyTo={replyTo} editing={editing} inject={inject}
+        {sel && <SelectBar chat={chat} msgs={(messages ?? []).filter((x) => sel.has(x.id))} canTranslate={!!ai?.features.text}
+          onClose={() => setSel(null)} onInfo={flash} onForward={(ms) => setForward(ms)}
+          onQuote={(text) => { setSel(null); setReplyTo(null); setEditing(null); setInject({ text, append: true, n: Date.now() }); }} />}
+        {!sel && <Composer onEditLast={() => { const m = [...(messages ?? [])].reverse().find((x) => x.fromMe && !x.deleted && x.text && !x.attachments.length && x.status !== 'failed'); if (m) { setEditing(m); setReplyTo(null); } }} onEmpty={setDraftEmpty} chat={sendChat.id === chat.id ? chat : { ...sendChat, translate: chat.translate }} onPickLang={() => setTrSheet(true)} placeholder={multi ? T('Nachricht über {0}', NETWORKS[sendChat.network].name) : undefined} draftId={chat.id} serverDraft={{ text: chat.draft ?? null, ts: chat.draftTs ?? null }} onInfo={flash} onResize={() => { const el = scroller.current; if (el && bottomRef.current) el.scrollTop = el.scrollHeight; }} disabled={!connected} replyTo={replyTo} editing={editing} inject={inject}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
-          onSent={() => { setReplyTo(null); setEditing(null); }} onError={flash} />
+          onSent={() => { setReplyTo(null); setEditing(null); }} onError={flash} />}
       </div>
 
       {menuAnim.mounted && menuShown && ((menu => (
@@ -556,7 +605,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
               <div className="menu-list">
                 <button onClick={() => { setReplyTo(menu.m); setEditing(null); setMenu(null); }}><Icon name="reply" size={18} />{T('Antworten')}<small className="menu-hint">{T('oder nach rechts wischen')}</small></button>
                 {menu.m.text && <button onClick={() => { navigator.clipboard?.writeText(menu.m.text); setMenu(null); flash(T('Kopiert')); }}><Icon name="copy" size={18} />{T('Text kopieren')}</button>}
-                {!menu.m.deleted && (menu.m.text || menu.m.attachments.length > 0) && <button onClick={() => { setForward(menu.m); setMenu(null); }}><Icon name="forward" size={18} />{T('Weiterleiten')}</button>}
+                {!menu.m.deleted && (menu.m.text || menu.m.attachments.length > 0) && <button onClick={() => { setForward([menu.m]); setMenu(null); }}><Icon name="forward" size={18} />{T('Weiterleiten')}</button>}
                 {menu.m.attachments.map((a, i) => standalone || !['image', 'sticker', 'video'].includes(a.kind)
                   // Als Home-Bildschirm-App führt ein Download-Link auf eine Seite ohne Rückweg: in der eigenen Vorschau öffnen
                   ? <button key={i} onClick={() => { const m = menu.m; setMenu(null); openFile(m, i); }}><Icon name="share" size={18} />{a.kind === 'file' ? T('Öffnen / Teilen') : T('Teilen / Sichern')}{menu.m.attachments.length > 1 ? ` (${a.name})` : ''}</button>
@@ -571,6 +620,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
                 {reminders.has(menu.m.id)
                   ? <button onClick={() => { const m = menu.m; setMenu(null); const p = mine.find((x) => x.kind === 'remind' && x.messageId === m.id); if (p) undoable(T('Erinnerung gelöscht'), () => api.unplan(p.id), { onError: flash }); }}><Icon name="alarm" size={18} />{T('Erinnerung löschen')}</button>
                   : <button onClick={() => { setRemindFor(menu.m); setMenu(null); }}><Icon name="alarm" size={18} />{T('Erinnern …')}</button>}
+                {!menu.m.deleted && <button onClick={() => { const m = menu.m; setMenu(null); selAnchor.current = m.id; setSel(new Set([m.id])); }}><Icon name="select" size={18} />{T('Auswählen')}<small className="menu-hint">{T('oder Shift-/⌘-Klick')}</small></button>}
                 <button onClick={() => { setInfoFor(menu.m); setMenu(null); }}><Icon name="info" size={18} />{T('Infos')}<small className="menu-hint">{T('oder Blase nach links wischen')}</small></button>
                 {!menu.m.deleted && menu.m.attachments.flatMap((a, i) => targetsFor(storage, a).map((t) => (
                   <button key={`${t}${i}`} onClick={() => { const m = menu.m; setMenu(null); if (t === 'nextcloud') { openSaveAs(m, i); return; } flash(T('Wird gespeichert …')); saveAttachment(m, i, t).then(flash, (e: any) => flash(e.message ?? T('Fehler'))); }}>
@@ -595,11 +645,44 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
       {organizeFor && <OrganizeSheet m={organizeFor} chatTitle={chat.title} onClose={() => setOrganizeFor(null)} onInfo={flash} />}
       {reactFor && messages && <ReactionSheet msgs={messages.filter((x) => reactFor.includes(x.id))} group={group} peer={chat.peer?.name ?? chat.title} peerAvatar={chat.avatar ?? null} avatars={senderAv} onReact={react} onClose={() => setReactFor(null)} />}
       {infoFor && <MessageInfo m={messages?.find((x) => x.id === infoFor.id) ?? infoFor} group={group} network={chat.network} avatars={senderAv} onClose={() => setInfoFor(null)} />}
-      {forward && <ForwardSheet message={forward} onClose={() => setForward(null)} onDone={(t) => { setForward(null); flash(t); }} />}
+      {forward && <ForwardSheet messages={forward} onClose={() => setForward(null)} onDone={(t) => { setForward(null); setSel(null); flash(t); }} />}
       {toast && <div className="toast">{toast}</div>}
       {themeSheet && <ChatThemeSheet chat={chat} onClose={() => setThemeSheet(false)} />}
       {trSheet && <TranslateSheet chat={chat} onChat={onChat} onClose={() => setTrSheet(false)} onError={flash} />}
       {contact && <ContactSheet chat={chat} account={account} onClose={() => setContact(false)} onChat={onChat} />}
+    </div>
+  );
+}
+
+/** Chat in eigenem Fenster (nur mit Maus/Trackpad sinnvoll: Computer, iPad mit Stage Manager) */
+const canPopout = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches && window.innerWidth > 860;
+function popout(id: string) {
+  const w = window.open(`/?solo=1#chat=${encodeURIComponent(id)}`, `chorus-${id}`, 'popup,width=460,height=780');
+  w?.focus();
+}
+
+/** Leiste bei Mehrfachauswahl: ersetzt die Eingabe, bis die Auswahl endet (Esc, ✕ oder Aktion) */
+function SelectBar({ chat, msgs, canTranslate, onClose, onInfo, onForward, onQuote }: {
+  chat: Chat; msgs: Message[]; canTranslate: boolean; onClose: () => void; onInfo: (t: string) => void; onForward: (ms: Message[]) => void; onQuote: (text: string) => void;
+}) {
+  const list = [...msgs].sort((a, b) => a.ts - b.ts);
+  const n = list.length;
+  const who = (m: Message) => (m.fromMe ? T('Du') : m.senderName || chat.peer?.name || chat.title);
+  const asText = () => list.map((m) => `[${new Date(m.ts).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}] ${who(m)}: ${previewOf(m)}`).join('\n');
+  const quote = () => list.map((m) => `> ${who(m)}: ${previewOf(m).replace(/\n/g, '\n> ')}`).join('\n') + '\n';
+  const live = list.filter((m) => !m.deleted);
+  const run = (label: string, fn: () => Promise<unknown>) => { onClose(); onInfo(label); fn().catch((e: any) => onInfo(e?.message ?? T('Fehler'))); };
+  return (
+    <div className="msel-bar" role="toolbar" aria-label={T('Auswahl')}>
+      <button className="msel-close" onClick={onClose} aria-label={T('Auswahl beenden')} title={T('Auswahl beenden (Esc)')}><Icon name="close" size={18} /><b>{n === 1 ? T('1 ausgewählt') : T('{0} ausgewählt', n)}</b></button>
+      <span className="msel-acts">
+        <button disabled={!n} onClick={() => { navigator.clipboard?.writeText(asText()); onClose(); onInfo(T('Kopiert')); }}><Icon name="copy" size={18} /><span>{T('Kopieren')}</span></button>
+        <button disabled={!n} onClick={() => onQuote(quote())}><Icon name="reply" size={18} /><span>{T('Zitieren')}</span></button>
+        <button disabled={!live.length} onClick={() => onForward(live)}><Icon name="forward" size={18} /><span>{T('Weiterleiten')}</span></button>
+        <button disabled={!live.length} onClick={() => run(T('Gemerkt'), () => Promise.all(live.filter((m) => !m.starred).map((m) => api.mark(m.id, { starred: true }))))}><Icon name="star" size={18} /><span>{T('Merken')}</span></button>
+        {canTranslate && <button disabled={!live.some((m) => (m.text || m.transcript) && !m.translation)} onClick={() => run(T('Wird übersetzt …'), () => Promise.all(live.filter((m) => (m.text || m.transcript) && !m.translation).map((m) => api.ai.translateOne(m.id))))}><Icon name="globe" size={18} /><span>{T('Übersetzen')}</span></button>}
+        <button className="danger" disabled={!n} onClick={() => { const ids = list.map((m) => m.id); onClose(); undoable(n === 1 ? T('Nachricht gelöscht') : T('{0} Nachrichten gelöscht', n), () => Promise.all(list.map((m) => m.remoteId.startsWith('local-') ? api.discard(m.id) : api.remove(m.id, false))), { hide: ids, onError: onInfo }); }}><Icon name="trash" size={18} /><span>{T('Löschen')}</span></button>
+      </span>
     </div>
   );
 }

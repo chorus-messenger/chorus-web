@@ -9,6 +9,8 @@ const MineSheet = lazyNamed(() => import('./components/MineSheet'), 'MineSheet')
 const Settings = lazyNamed(() => import('./components/Settings'), 'Settings');
 const AccountWizard = lazyNamed(() => import('./components/AccountWizard'), 'AccountWizard');
 const NewChat = lazyNamed(() => import('./components/NewChat'), 'NewChat');
+const SidePanel = lazyNamed(() => import('./components/SidePanel'), 'SidePanel');
+const Today = lazyNamed(() => import('./components/Today'), 'Today');
 import { api, connectEvents, type Account, type Chat, type HubEvent, type MediaKind, type Message, type Network, type ServerState } from './api';
 import { keyStore, lastProfile } from './keys';
 import { Lock } from './components/Lock';
@@ -19,6 +21,7 @@ import { FileViewer } from './components/FileViewer';
 import { PlayerBar } from './components/PlayerBar';
 import { usePlayer } from './player';
 import { Rail, Avatar } from './components/Rail';
+import { Icon } from './components/Icon';
 import { previewOf } from './components/Message';
 import { T } from './i18n';
 import { clearSnapshot, readSnapshot, snapshotLastTs, writeSnapshot, type Snapshot } from './snapshot';
@@ -28,6 +31,7 @@ import { notice, undoable, useUndoHidden } from './undo';
 import { UndoToast } from './components/UndoToast';
 import { syncPrefs } from './prefs';
 import { flushQueue, restoreQueue } from './offline';
+import { useMedia } from './useMedia';
 
 /**
  * Frisch geladene Liste mit der alten abgleichen: Unveränderte Einträge behalten ihr altes Objekt.
@@ -236,10 +240,24 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
 
   const [banner, setBanner] = useState<{ chat: Chat; text: string; n: number; msgId?: string } | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Computer/iPad mit Maus: Hinweis mit Schnellantwort; solange die Maus drauf ist oder getippt wird, bleibt er stehen
+  const [solo] = useState(() => new URLSearchParams(location.search).has('solo')); // Chat in eigenem Fenster
+  const [hoverDev] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches);
+  const [bannerHold, setBannerHold] = useState(false);
+  const holdRef = useRef(false);
+  holdRef.current = bannerHold;
+  const [quick, setQuick] = useState('');
+  const holdBanner = () => { setBannerHold(true); if (bannerTimer.current) clearTimeout(bannerTimer.current); };
+  const releaseBanner = () => {
+    setBannerHold(false);
+    if (bannerTimer.current) clearTimeout(bannerTimer.current);
+    bannerTimer.current = setTimeout(() => { setBanner(null); setQuick(''); }, 2500);
+  };
   const reminderUntil = useRef(0);
   const bannered = useRef(new Set<string>());
   function showBanner(c: Chat, m: Message) {
     if (Date.now() < reminderUntil.current) return; // Erinnerung nicht von normalen Hinweisen verdrängen lassen
+    if (solo || holdRef.current) return; // eigenes Chatfenster: keine Hinweise; Schnellantwort läuft: nicht wegnehmen
     if (bannered.current.has(m.id)) return; // schon gezeigt (Live-Kanal und Push melden dieselbe Nachricht)
     bannered.current.add(m.id);
     if (bannered.current.size > 200) bannered.current = new Set([...bannered.current].slice(-100));
@@ -511,7 +529,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       setTimeout(focusSearch, 30);
       return;
     }
-    if ((mod || e.altKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    if (!solo && (mod || e.altKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       const list = sortedChats.filter((c) => !c.archived && c.lastTs > 0);
       if (!list.length) return;
       e.preventDefault();
@@ -536,10 +554,25 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const nets = useMemo(() => accounts.filter((a) => a.network !== 'notes'), [accounts]);
   const problems = nets.filter((a) => a.status.state !== 'connected' && a.status.state !== 'connecting');
 
+  const openBanner = () => {
+    if (!banner) return;
+    setBanner(null); setBannerHold(false); setQuick('');
+    const mm = banner.msgId ? [...messages.values()].flat().find((x) => x.id === banner.msgId) : null;
+    if (mm) void openAt(mm); else openChat(banner.chat.id);
+  };
+  // Kontextspalte rechts (große Bildschirme), ein-/ausblendbar, Zustand bleibt
+  const wideSide = useMedia('(min-width: 1100px)');
+  const [sideOn, setSideOn] = useState(() => localStorage.getItem('inbox:side') !== '0');
+  const toggleSide = useCallback(() => setSideOn((v) => { localStorage.setItem('inbox:side', v ? '0' : '1'); return !v; }), []);
+  const showSide = !!chat && sideOn && wideSide && !solo;
+  const openPlanned = (p: { chatId: string; messageId?: string | null }) => {
+    const m = p.messageId ? [...messages.values()].flat().find((x) => x.id === p.messageId) : null;
+    if (m) void openAt(m); else openChat(p.chatId);
+  };
   const playing = !!usePlayer().track;
   const planned = usePlanned();
   return (
-    <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}`}>
+    <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}${solo ? ' solo' : ''}${showSide ? ' side-on' : ''}`}>
       <PlayerBar chatTitle={(id) => chats.get(id)?.title ?? ''} onOpen={openChat} />
       <Rail filter={filter} setFilter={setFilter} accounts={nets} chats={sortedChats} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} />
       <ChatList
@@ -551,21 +584,33 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       />
       <main className="pane-chat">
         {chat ? (
-          <ChatView key={chat.id} chat={chat} account={account} messages={merged} onBack={() => openChat(null)} loadOlder={loadOlder}
+          <ChatView key={chat.id} chat={chat} account={account} messages={merged} onBack={() => (solo ? window.close() : openChat(null))} loadOlder={loadOlder} solo={solo} side={wideSide && !solo ? { on: sideOn, toggle: toggleSide } : undefined}
             linked={linkedIds.map((id) => chats.get(id)!).filter(Boolean)} accounts={accounts} focus={focus} planned={planned}
             onGallery={() => setGallery({ ids: linkedIds, title: chat.title })} onOpenMessage={openAt}
             onRemove={() => { const id = chat.id; openChat(null); removeChats([id]); }}
             onPatchChat={async (p) => { const c = await api.patchChat(chat.id, p); setChats((cs) => new Map(cs).set(c.id, c)); }}
             onChat={(c) => setChats((cs) => new Map(cs).set(c.id, c))} />
         ) : (
+          nets.length > 0 && chatsLoaded ? (
+            <Suspense fallback={null}><Today chats={sortedChats} planned={planned} name={server.profile?.name ?? ''} onOpen={openChat} onOpenPlanned={openPlanned}
+              onChats={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) n.set(c.id, c); return n; })} /></Suspense>
+          ) : (
           <div className="empty-chat">
             <img src="/icon.svg?v=4" width={72} alt="" />
             <h2>{T('Chorus')}</h2>
             <p>{T('Wähle links einen Chat aus.')}</p>
             {!nets.length && <button className="btn primary" onClick={() => setPanel('add')}>{T('Messenger verbinden')}</button>}
           </div>
+          )
         )}
       </main>
+      {showSide && chat && (
+        <div className="pane-side">
+          <Suspense fallback={null}><SidePanel key={chat.id} chat={chat} linked={linkedIds.map((id) => chats.get(id)!).filter(Boolean)} messages={merged} planned={planned}
+            onChat={(c) => setChats((cs) => new Map(cs).set(c.id, c))} onGallery={() => setGallery({ ids: linkedIds, title: chat.title })}
+            onOpenMessage={(m) => void openAt(m)} onClose={toggleSide} /></Suspense>
+        </div>
+      )}
       <Suspense fallback={null}>{panel === 'add' && <AccountWizard server={server} accounts={nets} onClose={() => setPanel(null)} />}</Suspense>
       <Suspense fallback={null}>{panel === 'new' && <NewChat chats={sortedChats} accounts={nets} onOpen={openChat} onClose={() => setPanel(null)}
         onFound={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) if (!n.has(c.id)) n.set(c.id, c); return n; })} />}</Suspense>
@@ -573,11 +618,31 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       <FileViewer />
       <SaveAsHost />
       <UndoToast />
-      {banner && (
-        <button key={banner.n} className="in-app-banner" onClick={() => { setBanner(null); const mm = banner.msgId ? [...messages.values()].flat().find((x) => x.id === banner.msgId) : null; if (mm) void openAt(mm); else openChat(banner.chat.id); }}>
+      {banner && !hoverDev && (
+        <button key={banner.n} className="in-app-banner" onClick={openBanner}>
           <Avatar name={banner.chat.alias || banner.chat.title} src={banner.chat.avatar} network={banner.chat.network} size={36} />
           <span className="iab-text"><b>{banner.chat.alias || banner.chat.title}</b><span>{banner.text}</span></span>
         </button>
+      )}
+      {banner && hoverDev && (
+        <div key={banner.n} className={`in-app-banner with-reply${bannerHold ? ' hold' : ''}`} onMouseEnter={holdBanner}
+          onMouseLeave={(e) => { if (!e.currentTarget.contains(document.activeElement) || !quick.trim()) { (document.activeElement as HTMLElement | null)?.blur?.(); releaseBanner(); } }}>
+          <button className="iab-open" onClick={openBanner}>
+            <Avatar name={banner.chat.alias || banner.chat.title} src={banner.chat.avatar} network={banner.chat.network} size={36} />
+            <span className="iab-text"><b>{banner.chat.alias || banner.chat.title}</b><span>{banner.text}</span></span>
+          </button>
+          <form className="iab-reply" onSubmit={(e) => {
+            e.preventDefault();
+            const t = quick.trim(), c = banner.chat;
+            if (!t) return;
+            setQuick(''); setBanner(null); setBannerHold(false);
+            api.send(c.id, t).then(() => notice(T('An {0} gesendet', c.alias || c.title))).catch((er: any) => notice(er?.message ?? T('Fehler')));
+          }}>
+            <input value={quick} onChange={(e) => setQuick(e.target.value)} onFocus={holdBanner} placeholder={T('Schnell antworten …')} aria-label={T('Schnell antworten')}
+              onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setQuick(''); setBanner(null); setBannerHold(false); } }} />
+            <button type="submit" className="icon-btn small" disabled={!quick.trim()} aria-label={T('Senden')}><Icon name="send" size={16} /></button>
+          </form>
+        </div>
       )}
       <Suspense fallback={null}>{mine && <MineSheet chats={chats} name={server.profile?.name ?? ''} onClose={() => setMine(false)}
         onGallery={(tab) => setGallery({ title: tab === 'starred' ? T('Gemerkt') : T('Medien, Dateien & Links'), tab })}

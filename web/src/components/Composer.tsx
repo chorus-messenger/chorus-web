@@ -1,3 +1,4 @@
+import { takeFiles } from '../handoff';
 import { haptic } from '../haptics';
 import { enqueue, isNetworkError } from '../offline';
 import { useLab } from '../labs';
@@ -49,7 +50,7 @@ function mentionQuery(text: string, caret: number): { at: number; q: string } | 
 const toBody = (n: ReactNode) => createPortal(<Suspense fallback={null}>{n}</Suspense>, document.body);
 
 export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, onResize, disabled, replyTo, editing, inject, onAi, aiOpen, onCancel, onSent, onError, onInfo, onEmpty, onEditLast }: {
-  onEditLast?: () => void; chat: Chat; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
+  onEditLast?: () => void; chat: Chat; onPickLang?: () => void; draftId?: string; serverDraft?: { text: string | null; ts: number | null }; placeholder?: string; onResize?: () => void; disabled: boolean; onInfo?: (t: string) => void; replyTo: Message | null; editing: Message | null; inject?: { text: string; append?: boolean; n: number } | null; onAi?: () => void; aiOpen?: boolean; onEmpty?: (empty: boolean) => void;
   onCancel: () => void; onSent: () => void; onError: (t: string) => void;
 }) {
   const draftKey = `inbox:draft:${draftId ?? chat.id}`;
@@ -76,6 +77,15 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
   const pushDraft = useRef<() => void>(() => {});
   const [emoji, setEmoji] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  // Auf einen Chat in der Liste gezogene Dateien abholen (beim Öffnen oder sofort, wenn schon offen)
+  useEffect(() => {
+    const id = draftId ?? chat.id;
+    const grab = () => { const f = takeFiles(id); if (f.length) setFiles((x) => [...x, ...f]); };
+    grab();
+    const h = (e: Event) => { if ((e as CustomEvent<string>).detail === id) grab(); };
+    window.addEventListener('chorus:files', h);
+    return () => window.removeEventListener('chorus:files', h);
+  }, [draftId, chat.id]);
   const [editIdx, setEditIdx] = useState<number | null>(null);
   // Videoschnitt je Datei (geschnitten wird beim Senden auf dem Server)
   const [vEdits, setVEdits] = useState(() => new Map<File, VideoEdit>());
@@ -133,7 +143,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
   useEffect(() => { if (replyTo) ta.current?.focus(); }, [replyTo]);
   const empty = !text.trim();
   useEffect(() => { onEmpty?.(empty); }, [empty]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (inject) { setText(inject.text); requestAnimationFrame(() => ta.current?.focus()); } }, [inject?.n]);
+  useEffect(() => { if (inject) { setText((t) => (inject.append && t.trim() ? inject.text + t : inject.text)); requestAnimationFrame(() => ta.current?.focus()); } }, [inject?.n]);
   useEffect(() => { // Höhe automatisch
     const el = ta.current; if (!el) return;
     // Beim Messen klappt das Feld kurz zusammen. Den Rahmen so lange festhalten, damit der Chat darüber nicht springt.
@@ -431,7 +441,9 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
         </div>
       ) : (
         <div className={`composer ${text.trim() ? 'compact' : ''}`}>
-          <button className={`icon-btn plus-btn ${attMenu || emoji ? 'on' : ''}`} onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={() => { setEmoji(false); setAttMenu((v) => !v); }} aria-label={T('Anhängen, Emoji, GIF')} title={T('Anhängen, Emoji, GIF')}><Icon name="plus" /></button>
+          <button className={`icon-btn plus-btn ${attMenu ? 'on' : ''}`} onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={() => { setEmoji(false); setAttMenu((v) => !v); }} aria-label={T('Anhängen, Emoji, GIF')} title={T('Anhängen, Emoji, GIF')}><Icon name="plus" /></button>
+          {/* Mit Maus/Trackpad: Emoji direkt neben dem + (am Handy steckt es im +-Menü, die Bildschirmtastatur hat eigene Emojis) */}
+          <button className={`icon-btn emoji-btn ${emoji ? 'on' : ''}`} onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={() => { setAttMenu(false); setEmoji((v) => !v); }} aria-label={T('Emoji')} title={T('Emoji')}><Icon name="smile" /></button>
           {onAi && <button className={`icon-btn tool ai-compose ${aiOpen ? 'on' : ''}`} onClick={onAi} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="sparkle" /></button>}
           <textarea ref={ta} rows={1} value={text} placeholder={disabled ? T('Nicht verbunden') : placeholder ?? T('Nachricht')} onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); }} onKeyDown={onKey}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onBlur={() => setCaret(null)}
