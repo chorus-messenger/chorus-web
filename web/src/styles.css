@@ -1835,6 +1835,8 @@ html.theme-pastel .ios-icon.xl { border-radius: 22px; }
 /* Akzentknöpfe: Verlauf blau → Lavendel */
 html.theme-pastel .send-btn, html.theme-pastel .fab, html.theme-pastel .btn.primary {
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 55%, #3b82f6), var(--accent)); }
+/* Mikrofon-Knopf liegt hier auch auf dem Verlauf: Symbol weiß wie der Senden-Pfeil */
+html.theme-pastel .send-btn.mic { color: var(--accent-ink); }
 /* Chat: eigene Blasen zart lavendel, fremde weiß */
 html.theme-pastel .bubble { border-radius: 22px; }
 html.theme-pastel .msg.in .bubble { border-bottom-left-radius: 7px; }
