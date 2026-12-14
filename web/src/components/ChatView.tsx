@@ -485,13 +485,13 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   return (
     <div className={`chat-view${theme.bg ? ' own-bg' : ''}${pin ? ' has-pin' : ''}`} style={chatThemeStyle(theme) as React.CSSProperties | undefined} data-net={chat.network} onDragOver={(e) => e.preventDefault()}>
       <div className="chat-glass-top" ref={topRef}>
-      <header className="chat-head">
+      <header className={`chat-head${chat.network === 'email' ? ' mail' : ''}`}>
         <button className="icon-btn back" onClick={onBack} aria-label={T('Zurück')}><Icon name="back" /></button>
         <button className="chat-head-who" onClick={() => setContact(true)} aria-label={T('Profil anzeigen')}>
         <Avatar name={chat.peer?.name ?? chat.title} size={40} src={chat.avatar} />
         <div className="chat-head-main">
           <b>{chat.title}</b>
-          <small>{multi ? linked.map((c) => <Fragment key={c.id}><span className="dot" style={{ background: NETWORKS[c.network].color }} />{NETWORKS[c.network].name} </Fragment>) : notes ? <>{T('Nur für dich, auf allen Geräten')}{ttl ? ` · ⏳ ${TTLS.find((x) => x[0] === ttl)?.[1] ?? ''}` : ''}</> : <><span className="dot" style={{ background: NETWORKS[chat.network].color }} />{NETWORKS[chat.network].name}{account && account.label !== NETWORKS[chat.network].name ? ` · ${account.label}` : ''}</>}{!connected && T(' · nicht verbunden')}{chat.quiet && <span title={T('Unsichtbar lesen')}> · 🔒</span>}{tr?.on && <span> · 🌐 {tr.langName ?? T('Übersetzung an')}</span>}{chat.autopilot?.on && <span className="autopilot-tag"> {T('· 🤖 Autobot (')}{chat.autopilot.max - chat.autopilot.used} {T('übrig)')}</span>}</small>
+          <small>{chat.peer ? <><span className="dot" style={{ background: NETWORKS.email.color }} />{chat.peer.name !== chat.peer.id ? chat.peer.name : chat.peer.id}</> : multi ? linked.map((c) => <Fragment key={c.id}><span className="dot" style={{ background: NETWORKS[c.network].color }} />{NETWORKS[c.network].name} </Fragment>) : notes ? <>{T('Nur für dich, auf allen Geräten')}{ttl ? ` · ⏳ ${TTLS.find((x) => x[0] === ttl)?.[1] ?? ''}` : ''}</> : <><span className="dot" style={{ background: NETWORKS[chat.network].color }} />{NETWORKS[chat.network].name}{account && account.label !== NETWORKS[chat.network].name ? ` · ${account.label}` : ''}</>}{!connected && T(' · nicht verbunden')}{chat.quiet && <span title={T('Unsichtbar lesen')}> · 🔒</span>}{tr?.on && <span> · 🌐 {tr.langName ?? T('Übersetzung an')}</span>}{chat.autopilot?.on && <span className="autopilot-tag"> {T('· 🤖 Autobot (')}{chat.autopilot.max - chat.autopilot.used} {T('übrig)')}</span>}</small>
         </div>
         </button>
         {side && <button className={`icon-btn side-toggle${side.on ? ' on' : ''}`} onClick={side.toggle} aria-label={T('Infos zum Chat')} title={side.on ? T('Infospalte ausblenden') : T('Infospalte einblenden')}><Icon name="info" /></button>}

@@ -57,7 +57,7 @@ export function StatsPage({ name, onOpenChat }: { name: string; onOpenChat: (id:
         <div className="ios-card pad stats-reply">
           <div><b>{waitText(st.replyMedian)}</b><small>{T('brauchst du meist für eine Antwort')}</small></div>
           <div><b>{waitText(st.theirMedian)}</b><small>{T('brauchen andere für ihre Antwort an dich')}</small></div>
-          <small className="muted">{T('Median über Einzelchats, nur Antworten innerhalb von 24 Stunden.')}</small>
+          <small className="muted">{T('Median über Einzelchats, nur Antworten innerhalb von 24 Stunden. E-Mail zählt nicht mit.')}</small>
         </div>
 
         {st.top.length > 0 && <>

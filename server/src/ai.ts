@@ -5,13 +5,17 @@ import type { Message } from './types.js';
 /** KI-Einstellungen, verschlüsselt im Tresor (Tabelle settings) */
 export interface AiSettings {
   /** Welcher Anbieter die Textaufgaben übernimmt */
-  provider: 'anthropic' | 'openai';
+  provider: 'anthropic' | 'openai' | 'mistral' | 'openrouter';
   anthropicKey: string;
   model: string;
   openaiKey: string;
   openaiModel: string;
   /** Leer = api.openai.com; sonst ein OpenAI-kompatibler Dienst (Ollama, LM Studio, OpenRouter …) */
   openaiBase: string;
+  mistralKey: string;
+  mistralModel: string;
+  openrouterKey: string;
+  openrouterModel: string;
   elevenKey: string;
   voiceId: string;
   voiceName: string;
@@ -27,7 +31,8 @@ export interface AiSettings {
   detectHints: 'on' | 'off';
 }
 const DEFAULTS: AiSettings = {
-  provider: 'anthropic', anthropicKey: '', model: 'claude-opus-5-5', openaiKey: '', openaiModel: 'gpt-5-mini', openaiBase: '', elevenKey: '', voiceId: '', voiceName: '',
+  provider: 'anthropic', anthropicKey: '', model: 'claude-opus-5-5', openaiKey: '', openaiModel: 'gpt-5-mini', openaiBase: '',
+  mistralKey: '', mistralModel: 'mistral-medium-latest', openrouterKey: '', openrouterModel: 'openrouter/auto', elevenKey: '', voiceId: '', voiceName: '',
   sttModel: 'scribe_v1', ttsModel: 'eleven_multilingual_v2', lang: 'en', quickReplies: 'on', catchUp: 'on', detectHints: 'on',
 };
 /** Sprachname für die (deutschen) Anweisungen an die KI */
@@ -45,7 +50,17 @@ export const AI_MODELS = [
 export interface AiPublicSettings {
   provider: AiSettings['provider']; model: string; models: typeof AI_MODELS; hasAnthropicKey: boolean; hasElevenKey: boolean;
   hasOpenaiKey: boolean; openaiModel: string; openaiBase: string;
+  hasMistralKey: boolean; mistralModel: string; hasOpenrouterKey: boolean; openrouterModel: string;
   voiceId: string; voiceName: string; quickReplies: boolean; catchUp: boolean; detectHints: boolean; features: { text: boolean; transcribe: boolean; voice: boolean };
+}
+
+const KEYS = new Set<keyof AiSettings>(['anthropicKey', 'elevenKey', 'openaiKey', 'mistralKey', 'openrouterKey']);
+
+/** Zugang zum gewählten OpenAI-kompatiblen Anbieter */
+function compat(s: AiSettings): { name: string; base: string; key: string; model: string; custom: boolean; headers: Record<string, string> } {
+  if (s.provider === 'mistral') return { name: 'Mistral', base: 'https://api.mistral.ai/v1', key: s.mistralKey, model: s.mistralModel, custom: false, headers: {} };
+  if (s.provider === 'openrouter') return { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: s.openrouterKey, model: s.openrouterModel, custom: false, headers: { 'x-title': 'Chorus' } };
+  return { name: 'OpenAI', base: s.openaiBase || 'https://api.openai.com/v1', key: s.openaiKey, model: s.openaiModel, custom: !!s.openaiBase, headers: {} };
 }
 
 export class AiError extends Error { constructor(public statusCode: number, msg: string) { super(msg); } }
@@ -66,6 +81,7 @@ export class Ai {
     return {
       provider: s.provider, model: s.model, models: AI_MODELS, hasAnthropicKey: !!s.anthropicKey, hasElevenKey: !!s.elevenKey,
       hasOpenaiKey: !!s.openaiKey, openaiModel: s.openaiModel, openaiBase: s.openaiBase,
+      hasMistralKey: !!s.mistralKey, mistralModel: s.mistralModel, hasOpenrouterKey: !!s.openrouterKey, openrouterModel: s.openrouterModel,
       voiceId: s.voiceId, voiceName: s.voiceName, quickReplies: s.quickReplies !== 'off', catchUp: s.catchUp !== 'off', detectHints: s.detectHints !== 'off',
       features: { text: this.textReady(s), transcribe: !!s.elevenKey, voice: !!s.elevenKey && !!s.voiceId },
     };
@@ -78,7 +94,11 @@ export class Ai {
   }
 
   /** Textaufgaben möglich? OpenAI-kompatible lokale Dienste (eigene Adresse) brauchen keinen Schlüssel */
-  private textReady(s: AiSettings) { return s.provider === 'openai' ? !!(s.openaiKey || s.openaiBase) : !!s.anthropicKey; }
+  private textReady(s: AiSettings) {
+    if (s.provider === 'anthropic') return !!s.anthropicKey;
+    const c = compat(s);
+    return !!(c.key || (s.provider === 'openai' && s.openaiBase));
+  }
 
   /** Leere Zeichenkette bei Schlüsseln = unverändert lassen, null = löschen */
   update(patch: Partial<Record<keyof AiSettings, string | null>>) {
@@ -87,10 +107,10 @@ export class Ai {
     for (const k of Object.keys(DEFAULTS) as (keyof AiSettings)[]) {
       if (!(k in patch)) continue;
       const v = patch[k];
-      if ((k === 'anthropicKey' || k === 'elevenKey' || k === 'openaiKey') && v === '') continue;
+      if (KEYS.has(k) && v === '') continue;
       (next as any)[k] = v == null ? DEFAULTS[k] : String(v).trim();
     }
-    if (next.provider !== 'openai') next.provider = 'anthropic';
+    if (!['openai', 'mistral', 'openrouter'].includes(next.provider)) next.provider = 'anthropic';
     if (next.lang !== 'de') next.lang = 'en';
     if (next.quickReplies !== 'off') next.quickReplies = 'on';
     if (next.quickReplies === 'off') this.quickCache.clear();
@@ -99,6 +119,8 @@ export class Ai {
     next.openaiBase = next.openaiBase.replace(/\/+$/, '');
     if (next.openaiBase && !/^https?:\/\//i.test(next.openaiBase)) throw new AiError(400, 'Die Adresse muss mit http:// oder https:// beginnen.');
     if (!next.openaiModel) next.openaiModel = DEFAULTS.openaiModel;
+    if (!next.mistralModel) next.mistralModel = DEFAULTS.mistralModel;
+    if (!next.openrouterModel) next.openrouterModel = DEFAULTS.openrouterModel;
     if (!AI_MODELS.some((m) => m.id === next.model)) next.model = DEFAULTS.model;
     this.store.setSetting('ai', next);
     return this.publicSettings();
@@ -113,7 +135,7 @@ export class Ai {
 
   private async ask(system: string, user: string, opts: { maxTokens: number; schema?: Record<string, unknown>; model?: string; fast?: boolean }): Promise<string> {
     const s = this.settings;
-    if (s.provider === 'openai') return this.askOpenai(s, `${SYSTEM}\n\n${system}`, user, opts);
+    if (s.provider !== 'anthropic') return this.askOpenai(s, `${SYSTEM}\n\n${system}`, user, opts);
     try {
       const r = await this.client().beta.messages.create({
         model: opts.model ?? s.model,
@@ -140,30 +162,30 @@ export class Ai {
   }
 
   // ---------- OpenAI (ChatGPT) oder OpenAI-kompatibel ----------
-  private openaiUrl(s: AiSettings, path: string) { return `${s.openaiBase || 'https://api.openai.com/v1'}${path}`; }
-
+  // Mistral und OpenRouter sprechen dieselbe Schnittstelle, nur mit eigener Adresse, eigenem Schlüssel und Modell.
   private async openaiFetch(s: AiSettings, path: string, init: RequestInit): Promise<Response> {
-    if (!s.openaiKey && !s.openaiBase) throw new AiError(400, 'Bitte zuerst in den Einstellungen einen OpenAI-API-Schlüssel eintragen.');
+    const c = compat(s);
+    if (!c.key && !(s.provider === 'openai' && s.openaiBase)) throw new AiError(400, `Bitte zuerst in den Einstellungen einen ${c.name}-API-Schlüssel eintragen.`);
     let r: Response;
     try {
-      r = await fetch(this.openaiUrl(s, path), { ...init, headers: { 'content-type': 'application/json', ...(s.openaiKey ? { authorization: `Bearer ${s.openaiKey}` } : {}), ...(init.headers ?? {}) }, signal: AbortSignal.timeout(120_000) });
-    } catch { throw new AiError(502, s.openaiBase ? `${s.openaiBase} ist nicht erreichbar.` : 'OpenAI ist gerade nicht erreichbar.'); }
+      r = await fetch(`${c.base}${path}`, { ...init, headers: { 'content-type': 'application/json', ...(c.key ? { authorization: `Bearer ${c.key}` } : {}), ...c.headers, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(120_000) });
+    } catch { throw new AiError(502, c.custom ? `${c.base} ist nicht erreichbar.` : `${c.name} ist gerade nicht erreichbar.`); }
     if (r.ok) return r;
     const body = await r.text().catch(() => '');
     let detail = body.slice(0, 200);
     try { detail = JSON.parse(body)?.error?.message ?? detail; } catch { /* Rohtext */ }
-    if (r.status === 401) throw new AiError(400, 'Der OpenAI-API-Schlüssel ist ungültig.');
+    if (r.status === 401) throw new AiError(400, `Der ${c.name}-API-Schlüssel ist ungültig.`);
     if (r.status === 429) throw new AiError(429, `Zu viele KI-Anfragen oder kein Guthaben: ${detail}`);
     if (r.status === 404) throw new AiError(400, `Modell nicht gefunden: ${detail}`);
-    const err = new AiError(r.status === 400 ? 400 : 502, `OpenAI meldet einen Fehler (${r.status}): ${detail}`);
+    const err = new AiError(r.status === 400 ? 400 : 502, `${c.name} meldet einen Fehler (${r.status}): ${detail}`);
     (err as any).raw = r.status;
     throw err;
   }
 
   private async askOpenai(s: AiSettings, system: string, user: string, opts: { maxTokens: number; schema?: Record<string, unknown> }): Promise<string> {
-    const model = s.openaiModel;
+    const model = compat(s).model;
     // GPT-5/o-Modelle denken vor der Antwort: wenig Denken reicht für Chataufgaben, Budget großzügiger
-    const reasoning = !s.openaiBase && /^(gpt-5|o\d)/.test(model);
+    const reasoning = s.provider === 'openai' && !s.openaiBase && /^(gpt-5|o\d)/.test(model);
     const body: Record<string, unknown> = {
       model,
       messages: [{ role: 'system', content: system + (opts.schema ? '\n\nAntworte ausschließlich mit JSON nach diesem Schema: ' + JSON.stringify(opts.schema) : '') }, { role: 'user', content: user }],
@@ -192,7 +214,9 @@ export class Ai {
     const r = await this.openaiFetch(s, '/models', { method: 'GET' });
     const j = (await r.json()) as { data?: { id: string }[] };
     const ids = (j.data ?? []).map((m) => m.id);
-    const chat = s.openaiBase ? ids : ids.filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|tts|transcribe|image|search|embedding|instruct|codex)/.test(id));
+    const chat = s.provider === 'mistral' ? [...new Set(ids)].filter((id) => !/(embed|moderation|ocr|transcribe|voxtral)/.test(id))
+      : s.provider === 'openrouter' || s.openaiBase ? ids
+      : ids.filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|tts|transcribe|image|search|embedding|instruct|codex)/.test(id));
     return chat.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
   }
 

@@ -83,8 +83,6 @@ export class Hub {
   async startAll() {
     const ghosts = this.store.clearGhostDrafts();
     if (ghosts) console.log(`[hub] ${ghosts} alte Entwürfe gelöscht (schon gesendet)`);
-    // E-Mail wurde aus Chorus entfernt (2026-12): alte Postfächer samt ihrer Chats aufräumen
-    for (const r of this.store.listAccountRows()) if ((r.network as string) === 'email') { this.store.deleteAccount(r.id); console.log(`[hub] E-Mail-Konto ${r.id} entfernt (E-Mail wird nicht mehr unterstützt)`); }
     for (const r of this.store.listAccountRows()) await this.startAccount(r.id).catch((e) => console.error('[hub] start', r.id, e));
   }
 
@@ -801,11 +799,18 @@ export class Hub {
     return m;
   }
 
+  /** E-Mail: auf dem Server archivieren (bzw. zurückholen), dann in Chorus */
+  async archiveChat(chatId: string, archived: boolean) {
+    const chat = this.chatOrThrow(chatId);
+    const a = this.adapters.get(chat.accountId);
+    if (a?.archiveChat) await a.archiveChat(chat.remoteId, archived);
+  }
   /** E-Mail: Mails in den Papierkorb; andere Messenger: Chat nur aus Chorus entfernen (kommt bei neuer Nachricht wieder) */
   async deleteChat(chatId: string) {
     const chat = this.chatOrThrow(chatId);
     const a = this.adapters.get(chat.accountId);
     if (a?.deleteChat) await a.deleteChat(chat.remoteId);
+    else if (chat.network === 'email') throw new Error('E-Mail ist nicht verbunden');
     this.store.deleteChat(chatId);
     this.emit({ type: 'chat_removed', id: chatId });
   }

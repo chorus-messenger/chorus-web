@@ -3,7 +3,7 @@ import { T } from './i18n';
 
 /**
  * Labor: Funktionen, die nicht jeder braucht, lassen sich hier ausblenden. Nichts wird gelöscht,
- * die Funktion verschwindet nur aus Menüs und Knöpfen. Standard: alles an. Gespeichert in inbox:labs
+ * die Funktion verschwindet nur aus Menüs und Knöpfen. Standard: an, außer bei off: true. Gespeichert in inbox:labs
  * (wird über prefs.ts auf alle Geräte übertragen).
  */
 export const LABS = [
@@ -13,12 +13,14 @@ export const LABS = [
   { id: 'polls', title: T('Umfragen erstellen'), hint: T('„Umfrage“ im Plus-Menü (Anzeigen und Abstimmen bleibt)') },
   { id: 'gifs', title: T('GIFs senden'), hint: T('„GIF senden“ im Plus-Menü') },
   { id: 'stats', title: T('Statistik'), hint: T('Mit wem du schreibst, Jahresrückblick (unter „Meins“)') },
+  { id: 'email', title: T('E-Mail'), hint: T('E-Mail-Postfächer (IMAP/SMTP) als Messenger hinzufügen'), off: true },
 ] as const;
 export type Lab = (typeof LABS)[number]['id'];
 
 const KEY = 'inbox:labs';
 function read(): Partial<Record<Lab, boolean>> { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}; } catch { return {}; } }
-export const labOn = (id: Lab) => read()[id] !== false;
+const DEFAULT_OFF = new Set<string>(LABS.filter((l) => 'off' in l && l.off).map((l) => l.id));
+export const labOn = (id: Lab) => read()[id] ?? !DEFAULT_OFF.has(id);
 export function setLab(id: Lab, on: boolean) {
   localStorage.setItem(KEY, JSON.stringify({ ...read(), [id]: on }));
   window.dispatchEvent(new Event('chorus:labs'));

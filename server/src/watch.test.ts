@@ -34,5 +34,5 @@ test('Uhr: Emojis als Smileys oder weg, Anhänge in Worten, Transkript dabei', (
 test('Uhr: Einstellungen werden bereinigt', () => {
   assert.equal(cleanSettings(undefined, 'de').replies[0], 'Ok');
   const s = cleanSettings({ replies: ['  a  ', '', 'b'], mail: true } as any, 'en');
-  assert.deepEqual(s, { replies: ['a', 'b'], preview: true });
+  assert.deepEqual(s, { replies: ['a', 'b'], mail: true, preview: true });
 });

@@ -1,5 +1,5 @@
 /** notes = „Notizen an mich“: eingebauter Chat nur auf dem Server, ohne Messenger */
-export type Network = 'telegram' | 'signal' | 'whatsapp' | 'demo' | 'notes';
+export type Network = 'telegram' | 'signal' | 'whatsapp' | 'email' | 'demo' | 'notes';
 
 export type AccountState =
   | 'disconnected'

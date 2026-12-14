@@ -10,6 +10,7 @@ import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { fitJpeg, squareJpeg, thumbMime, thumbnail } from './thumbs.js';
 import { emojiCache } from './emoji.js';
+import { reSanitizeMailHtml } from './mailtext.js';
 import fastifyStatic from '@fastify/static';
 import compress from '@fastify/compress';
 import zlib from 'node:zlib';
@@ -26,6 +27,7 @@ import { telegramFactory } from './adapters/telegram.js';
 import { demoFactory } from './adapters/demo.js';
 import { signalFactory } from './adapters/signal.js';
 import { whatsappFactory } from './adapters/whatsapp.js';
+import { emailFactory } from './adapters/email.js';
 import { notesFactory } from './adapters/notes.js';
 import { computeStats } from './stats.js';
 import { Ai, AiError } from './ai.js';
@@ -50,7 +52,7 @@ const WEB_DIR = resolve(process.env.WEB_DIR ?? join(dirname(fileURLToPath(import
 const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB ?? 100);
 mkdirSync(DATA_DIR, { recursive: true });
 
-const factories: Partial<Record<Network, AdapterFactory>> = { telegram: telegramFactory, signal: signalFactory, whatsapp: whatsappFactory, notes: notesFactory };
+const factories: Partial<Record<Network, AdapterFactory>> = { telegram: telegramFactory, signal: signalFactory, whatsapp: whatsappFactory, email: emailFactory, notes: notesFactory };
 if (process.env.DEMO === '1') factories.demo = demoFactory;
 
 const registry = new ProfileRegistry(DATA_DIR);
@@ -470,6 +472,25 @@ app.post('/api/accounts', async (req) => {
   return H(req).addAccount(network, label || network, config ?? {});
 });
 app.delete('/api/accounts/:id', async (req) => { await H(req).removeAccount((req.params as any).id); return { ok: true }; });
+// E-Mail: Einstellungen (Server, Signaturen) lesen und ändern. Das Passwort wird nie zurückgegeben.
+app.get('/api/accounts/:id/config', async (req) => {
+  const row = H(req).store.getAccountRow((req.params as any).id);
+  if (!row || row.network !== 'email') throw new Error('Nur für E-Mail-Konten');
+  const { password: _p, ...cfg } = JSON.parse(row.config);
+  return cfg;
+});
+app.patch('/api/accounts/:id/config', async (req) => {
+  const id = (req.params as any).id;
+  const row = H(req).store.getAccountRow(id);
+  if (!row || row.network !== 'email') throw new Error('Nur für E-Mail-Konten');
+  const allowed = ['name', 'user', 'password', 'imapHost', 'imapPort', 'smtpHost', 'smtpPort', 'signature', 'hideSignatures', 'hideBulk', 'days'];
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const cfg = JSON.parse(row.config);
+  for (const k of allowed) if (k in body && !(k === 'password' && !body[k])) cfg[k] = body[k];
+  H(req).store.setAccountConfig(id, cfg);
+  await H(req).startAccount(id);
+  return { ok: true };
+});
 app.post('/api/accounts/:id/restart', async (req) => { await H(req).startAccount((req.params as any).id); return { ok: true }; });
 app.post('/api/accounts/:id/input', async (req) => {
   const { field, value } = req.body as { field: string; value: string };
@@ -482,6 +503,8 @@ app.get('/api/chats/search', async (req) => { const q = String((req.query as any
 app.patch('/api/chats/:id', async (req) => {
   const id = (req.params as any).id;
   const body = (req.body ?? {}) as any;
+  // E-Mail: Archivieren verschiebt die Mails auch auf dem Server
+  if ('archived' in body && H(req).store.getChat(id)?.network === 'email') await H(req).archiveChat(id, !!body.archived);
   H(req).store.updateChat(id, body);
   return H(req).emitChat(id);
 });
@@ -769,7 +792,7 @@ function watchAuthDev(req: FastifyRequest): { c: Ctx; d: WatchDevice } {
 }
 function watchChatOf(c: Ctx, id: string): Chat {
   const chat = c.hub!.store.getChat(id);
-  if (!chat || chat.archived) throw Object.assign(new Error('Chat nicht gefunden'), { statusCode: 404 });
+  if (!chat || chat.archived || (chat.network === 'email' && !watchCfg(c).mail)) throw Object.assign(new Error('Chat nicht gefunden'), { statusCode: 404 });
   return chat;
 }
 app.post('/api/w/pair', watchLimit(10), async () => pairings.start());
@@ -1166,7 +1189,39 @@ app.get('/api/organize/calendars', async (req) => O(req).calendars());
 const slotOf = (v: unknown) => { if (v === 'icloud' || v === 'caldav') return v; throw new StorageError(404, 'Nicht gefunden'); };
 app.put('/api/organize/dav/:slot', async (req) => {
   const slot = slotOf((req.params as any).slot), o = O(req), body = (req.body ?? {}) as any;
-  return o.setDav(slot, body.off ? null : body);
+  const pub = await o.setDav(slot, body.off ? null : body);
+  // iCloud: neues Passwort auch für das verknüpfte Postfach (eine Anmeldung für alles)
+  if (slot === 'icloud' && !body.off && body.pass && pub.icloud.mail) {
+    const h = H(req), row = h.store.getAccountRow(pub.icloud.mail);
+    if (row) { h.store.setAccountConfig(row.id, { ...JSON.parse(row.config), password: o.settings.icloud.pass }); await h.startAccount(row.id); }
+  }
+  return pub;
+});
+/** iCloud-Mail an: vorhandenes iCloud-Postfach übernehmen oder mit den iCloud-Zugangsdaten anlegen; aus: Postfach entfernen */
+app.put('/api/organize/icloud/mail', async (req) => {
+  const h = H(req), o = O(req), body = (req.body ?? {}) as { on?: boolean; address?: string };
+  const cur = o.settings;
+  if (!body.on) {
+    const linked = o.icloudMail();
+    if (linked) await h.removeAccount(linked);
+    h.store.setSetting('organize', { ...cur, icloud: { ...cur.icloud, mail: undefined } });
+    return o.publicSettings();
+  }
+  if (!cur.icloud.pass) throw new StorageError(400, 'Zuerst iCloud verbinden.');
+  const isIcloud = (c: any) => /(^|\.)mail\.me\.com$/i.test(String(c?.imapHost ?? ''));
+  const existing = h.store.listAccountRows().find((r: any) => r.network === 'email' && isIcloud(JSON.parse(r.config)));
+  let id: string;
+  if (existing) {
+    h.store.setAccountConfig(existing.id, { ...JSON.parse(existing.config), password: cur.icloud.pass });
+    await h.startAccount(existing.id);
+    id = existing.id;
+  } else {
+    const address = String(body.address ?? '').trim().toLowerCase() || (/@(icloud|me|mac)\.com$/i.test(cur.icloud.user) ? cur.icloud.user.toLowerCase() : '');
+    if (!/^[^\s@]+@(icloud|me|mac)\.com$/i.test(address)) throw new StorageError(400, 'Bitte deine iCloud-Mail-Adresse angeben (…@icloud.com).');
+    id = (await h.addAccount('email', 'iCloud', { address, password: cur.icloud.pass, imapHost: 'imap.mail.me.com', imapPort: 993, smtpHost: 'smtp.mail.me.com', smtpPort: 587, hideBulk: true })).id;
+  }
+  h.store.setSetting('organize', { ...o.settings, icloud: { ...o.settings.icloud, mail: id } });
+  return o.publicSettings();
 });
 app.get('/api/organize/addressbooks', async (req) => O(req).addressBooks());
 app.post('/api/organize/contacts/sync', async (req) => ({ message: await O(req).syncContacts(), settings: O(req).publicSettings() }));
@@ -1209,6 +1264,17 @@ const playCache = new Map<string, Buffer>();
 app.get('/api/attachment', async (req, reply) => {
   const q = req.query as { m?: string; i?: string };
   return serveAttachment(req, reply, String(q.m ?? ''), String(q.i ?? '0'));
+});
+// E-Mail im Original (bereinigtes HTML); die Oberfläche zeigt es in einem iframe ohne Skripte
+app.get('/api/mailhtml', async (req, reply) => {
+  const id = String((req.query as { m?: string }).m ?? '');
+  const h = H(req);
+  const msg = h.store.getMessage(id);
+  const data = msg?.html ? h.store.readFile(msg.html) : null;
+  if (!data) return reply.code(404).send({ error: 'Nicht gefunden' });
+  return reply.header('Content-Type', 'text/html; charset=utf-8')
+    .header('Content-Security-Policy', "sandbox; script-src 'none'")
+    .header('Cache-Control', 'private, no-cache').send(reSanitizeMailHtml(data.toString('utf8')));
 });
 app.get('/api/messages/:id/attachments/:idx', async (req, reply) => {
   const { id, idx } = req.params as { id: string; idx: string };
