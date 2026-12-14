@@ -238,7 +238,19 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 .hover-actions { position: absolute; top: 50%; transform: translateY(-50%); display: none; gap: 2px; }
 .msg.in .hover-actions { left: 100%; padding-left: 6px; }
 .msg.out .hover-actions { right: 100%; padding-right: 6px; flex-direction: row-reverse; }
-@media (hover: hover) { .msg:hover .hover-actions { display: flex; } }
+/* Hover-Leiste: sofort zeigen, beim Verlassen kurz stehen lassen (Weg von der Blase zur Leiste),
+   unsichtbare Brücke über die Lücke + großzügigere Trefferfläche drumherum. */
+@media (hover: hover) {
+  .hover-actions { display: flex; visibility: hidden; opacity: 0; pointer-events: none; z-index: 5;
+    transition: opacity .15s ease .45s, visibility 0s linear .6s; }
+  .msg:hover .hover-actions { visibility: visible; opacity: 1; pointer-events: auto; z-index: 6; transition: opacity .1s ease 0s, visibility 0s linear 0s; }
+  /* Solange die Leiste noch nachläuft, fängt sie die Maus auf */
+  .hover-actions::before { content: ''; position: absolute; z-index: -1; top: -14px; bottom: -14px; left: -14px; right: -14px; border-radius: 24px; }
+  .msg.in .hover-actions::before { left: -28px; }
+  .msg.out .hover-actions::before { right: -28px; }
+  /* Fährt man auf eine andere Blase, verschwindet die alte Leiste sofort */
+  .messages-inner:has(.msg:hover) .msg:not(:hover) .hover-actions { transition: none; visibility: hidden; opacity: 0; pointer-events: none; }
+}
 .reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -6px; padding: 0 8px; z-index: 1; }
 .reaction { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 999px; background: var(--bg); border: 1.5px solid var(--line); font-size: 14px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
 .reaction span { font-size: 12px; color: var(--ink-2); font-weight: 600; }
