@@ -1652,3 +1652,4 @@ button.today-line:hover { background: var(--bg-2); }
   .composer-emoji .emoji-tabs button { padding: 4px 0; }
   .composer-emoji .emoji-grid { grid-template-columns: repeat(9, 1fr); }
 }
+.rail-sep { width: 28px; height: 1px; background: var(--line); margin: 2px 0; flex: none; }

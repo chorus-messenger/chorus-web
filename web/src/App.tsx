@@ -514,6 +514,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
 
   // Tastaturkürzel (iPad mit Tastatur, Computer): ⌘K Suche, ⌘↑/⌘↓ (oder Alt) voriger/nächster Chat, Esc schließt
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  const goHomeRef = useRef<() => void>(() => {});
   keysRef.current = (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'k') {
@@ -544,6 +545,9 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       if (panel) { setPanel(null); return; }
       if (gallery) { setGallery(null); return; }
       if (mine) { setMine(false); return; }
+      // Große Bildschirme: Esc schließt den Chat (nicht beim Schreiben im Textfeld, nicht im eigenen Fenster)
+      const t = e.target as HTMLElement | null;
+      if (active && !solo && window.innerWidth > 860 && !t?.closest('input, textarea, [contenteditable]') && !document.querySelector('.msel-bar')) goHomeRef.current();
     }
   };
   useEffect(() => { const h = (e: KeyboardEvent) => keysRef.current(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
@@ -554,6 +558,14 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const nets = useMemo(() => accounts.filter((a) => a.network !== 'notes'), [accounts]);
   const problems = nets.filter((a) => a.status.state !== 'connected' && a.status.state !== 'connecting');
 
+  // Chat schließen und die Heute-Seite zeigen (große Bildschirme). Adresse ersetzen statt history.back():
+  // Startet die App direkt in einem Chat (#chat=… in der Adresse), gibt es kein Zurück innerhalb von Chorus.
+  const goHome = () => {
+    setPanel(null); setMine(false); setGallery(null);
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    setActive(null);
+  };
+  goHomeRef.current = goHome;
   const openBanner = () => {
     if (!banner) return;
     setBanner(null); setBannerHold(false); setQuick('');
@@ -574,7 +586,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   return (
     <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}${solo ? ' solo' : ''}${showSide ? ' side-on' : ''}`}>
       <PlayerBar chatTitle={(id) => chats.get(id)?.title ?? ''} onOpen={openChat} />
-      <Rail filter={filter} setFilter={setFilter} accounts={nets} chats={sortedChats} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} />
+      <Rail filter={filter} setFilter={setFilter} accounts={nets} chats={sortedChats} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} onHome={goHome} home={!chat} />
       <ChatList
         chats={sortedChats} accounts={nets} filter={filter} setFilter={setFilter} active={active} onOpen={openChat}
         onAdd={() => setPanel('add')} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} onNew={() => setPanel('new')} online={online} problems={problems}

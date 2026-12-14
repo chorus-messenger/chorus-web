@@ -1395,5 +1395,6 @@
  "{0} Mitglieder": "{0} members",
  "{0} Nachrichten": "{0} messages",
  "{0} Nachrichten gelöscht": "{0} messages deleted",
- "{0} stumme oder archivierte Chats haben Ungelesenes.": "{0} muted or archived chats have unread messages."
+ "{0} stumme oder archivierte Chats haben Ungelesenes.": "{0} muted or archived chats have unread messages.",
+ "Heute (Esc)": "Today (Esc)"
 }
