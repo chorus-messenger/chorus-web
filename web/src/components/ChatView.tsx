@@ -34,7 +34,9 @@ const TTLS: [number, string][] = [[0, T('Nie')], [3600, T('1 Std.')], [86400, T(
 
 /** „Englisch“ → „Englischen“ (aus dem Englischen) */
 
-export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove }: {
+export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove, solo }: {
+  /** Chat läuft in einem eigenen Fenster (Zurück schließt das Fenster) */
+  solo?: boolean;
   chat: Chat; account?: Account; messages?: Message[]; onBack: () => void; loadOlder: () => Promise<boolean>;
   linked?: Chat[]; accounts?: Account[]; focus?: { id: string; remoteId: string; n: number } | null; planned?: Planned[];
   onGallery?: () => void; onOpenMessage?: (m: Message) => void; onRemove: () => void;
@@ -488,6 +490,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
               {ai?.features.text && <button onClick={() => { setHeadMenu(false); setAiOpen(true); }}><Icon name="sparkle" size={18} />{T('KI in diesem Chat')}</button>}
               </>}
               <button onClick={() => { setHeadMenu(false); setThemeSheet(true); }}><Icon name="palette" size={18} />{T('Aussehen')}</button>
+              {!solo && canPopout() && <button onClick={() => { setHeadMenu(false); popout(chat.id); onBack(); }}><Icon name="share" size={18} />{T('In eigenem Fenster öffnen')}</button>}
               {onGallery && <button onClick={() => { setHeadMenu(false); onGallery(); }}><Icon name="gallery" size={18} />{T('Medien, Dateien & Links')}</button>}
               <button onClick={() => { setHeadMenu(false); const on = !chat.archived; if (on) onBack(); undoable(on ? T('Archiviert') : T('Aus dem Archiv geholt'), () => onPatchChat({ archived: on }), { hide: on ? [chat.id] : [] }); }}><Icon name="archive" size={18} />{chat.archived ? T('Aus dem Archiv holen') : T('Archivieren')}</button>
               <a href={`/api/export?chat=${encodeURIComponent(chat.id)}`} download onClick={() => { setHeadMenu(false); flash(T('Export wird erstellt, der Download startet gleich …')); }}><Icon name="download" size={18} />{T('Chat herunterladen')}</a>
@@ -641,6 +644,13 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
       {contact && <ContactSheet chat={chat} account={account} onClose={() => setContact(false)} onChat={onChat} />}
     </div>
   );
+}
+
+/** Chat in eigenem Fenster (nur mit Maus/Trackpad sinnvoll: Computer, iPad mit Stage Manager) */
+const canPopout = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches && window.innerWidth > 860;
+function popout(id: string) {
+  const w = window.open(`/?solo=1#chat=${encodeURIComponent(id)}`, `chorus-${id}`, 'popup,width=460,height=780');
+  w?.focus();
 }
 
 /** Leiste bei Mehrfachauswahl: ersetzt die Eingabe, bis die Auswahl endet (Esc, ✕ oder Aktion) */

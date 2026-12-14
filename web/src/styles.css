@@ -1558,3 +1558,14 @@ html.font-scaled .day-float { font-size: calc(12px * var(--font-scale)); }
 .peek-msg b { display: block; font-size: 12px; color: var(--ink-3); }
 .peek-empty { color: var(--ink-3); font-size: 13px; }
 .chat-item.drop-on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+/* Hinweis mit Schnellantwort (Computer) */
+.in-app-banner.with-reply { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
+.in-app-banner.hold { animation: banner-in .45s cubic-bezier(.2,1.2,.35,1) both; }
+.iab-open { display: flex; align-items: center; gap: 12px; text-align: left; color: inherit; min-width: 0; }
+.iab-reply { display: flex; align-items: center; gap: 6px; }
+.iab-reply input { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; }
+.iab-reply input:focus { outline: none; border-color: var(--accent); }
+/* Chat in eigenem Fenster: nur der Chat */
+.app.solo { grid-template-columns: minmax(0, 1fr); }
+.app.solo .rail, .app.solo .pane-list { display: none !important; }
+.app.solo .pane-chat { display: block; grid-area: 1 / 1; }
