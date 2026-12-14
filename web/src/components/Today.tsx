@@ -43,8 +43,8 @@ export function Today({ chats, planned, name, onOpen, onOpenPlanned, onChats }: 
   return (
     <div className="today">
       <header className="today-head">
-        <h1>{hello}{first ? `, ${first}` : ''}</h1>
-        <p className="muted">{new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <p className="today-date">{new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <h1>{hello}{first ? ',' : ''}{first && <><br className="today-br" /> <span className="today-name">{first}</span>.</>}</h1>
       </header>
 
       <div className="today-grid">

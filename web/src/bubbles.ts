@@ -1,9 +1,10 @@
 import type { Network } from './api';
 import { T } from './i18n';
 
-/** App-Farbe (Knöpfe, Markierungen, eigene Sprechblasen). Standard: Ozeanblau */
+/** App-Farbe (Knöpfe, Markierungen, eigene Sprechblasen). Standard seit 2026-12-14: Lavendel (Design „Pastell“) */
 export type Accent = { id: string; name: string; brand: string; soft: string; dark: string; darkSoft: string };
 export const ACCENTS: Accent[] = [
+  { id: 'lavender', name: T('Lavendel'), brand: '#7c3aed', soft: '#f1edff', dark: '#a78bfa', darkSoft: '#241d42' },
   { id: 'ocean', name: T('Ozeanblau'), brand: '#2563eb', soft: '#eff6ff', dark: '#60a5fa', darkSoft: '#172340' },
   { id: 'emerald', name: T('Smaragd'), brand: '#059669', soft: '#ecfdf5', dark: '#34d399', darkSoft: '#0f2a22' },
   { id: 'petrol', name: T('Petrol'), brand: '#0d9488', soft: '#f0fdfa', dark: '#2dd4bf', darkSoft: '#0f2a29' },
@@ -20,6 +21,8 @@ export function loadAccent(): Accent {
     if (localStorage.getItem(ACCENT_KEY) === 'emerald') localStorage.removeItem(ACCENT_KEY);
     localStorage.setItem('inbox:accentV', '2');
   }
+  // Neues Standard-Design „Pastell“ (v3): einmalig alle auf den neuen Standard Lavendel, danach frei wählbar
+  if (localStorage.getItem('inbox:accentV') !== '3') { localStorage.removeItem(ACCENT_KEY); localStorage.setItem('inbox:accentV', '3'); }
   const id = localStorage.getItem(ACCENT_KEY);
   return ACCENTS.find((a) => a.id === id) ?? ACCENTS[0];
 }
@@ -118,8 +121,9 @@ export async function setCustomBg(file: File): Promise<void> {
 
 /** Blasen-Stil: rund (Standard), eckig-minimal, kompakt (enger, kleiner, für Vielschreiber),
  *  Wolke (weiße Blasen mit weichem Schatten auf hellem Grund, eigene zart getönt; Designrunde 2026-12-14) */
-export type BubbleShape = 'round' | 'square' | 'compact' | 'cloud';
+export type BubbleShape = 'pastel' | 'round' | 'square' | 'compact' | 'cloud';
 export const BUBBLE_SHAPES: { id: BubbleShape; name: string; hint: string }[] = [
+  { id: 'pastel', name: T('Pastell'), hint: T('Standard: zarter Farbverlauf im Hintergrund, weiße Karten mit großen Radien, kräftige Überschriften – in der ganzen App') },
   { id: 'round', name: T('Rund'), hint: T('Weiche, runde Blasen') },
   { id: 'square', name: T('Eckig'), hint: T('Klare Kanten, minimal') },
   { id: 'compact', name: T('Kompakt'), hint: T('Enger und kleiner, mehr auf einen Blick') },
@@ -127,14 +131,18 @@ export const BUBBLE_SHAPES: { id: BubbleShape; name: string; hint: string }[] = 
 ];
 const SHAPE_KEY = 'inbox:bubbleShape';
 export function loadShape(): BubbleShape {
+  // Neues Standard-Design „Pastell“ (2026-12-14): einmalig alle darauf umstellen, danach frei wählbar
+  if (localStorage.getItem('inbox:shapeV') !== '2') { localStorage.removeItem(SHAPE_KEY); localStorage.setItem('inbox:shapeV', '2'); }
   const s = localStorage.getItem(SHAPE_KEY);
-  return s === 'square' || s === 'compact' || s === 'cloud' ? s : 'round';
+  return s === 'round' || s === 'square' || s === 'compact' || s === 'cloud' ? s : 'pastel';
 }
 export function applyShape(s = loadShape()) {
   const c = document.documentElement.classList;
   c.toggle('shape-square', s === 'square');
   c.toggle('shape-compact', s === 'compact');
-  c.toggle('shape-cloud', s === 'cloud');
+  // Pastell baut auf „Wolke“ auf (schwebende Karten) und ergänzt Verlauf, Typo und Farben
+  c.toggle('shape-cloud', s === 'cloud' || s === 'pastel');
+  c.toggle('theme-pastel', s === 'pastel');
 }
 export function saveShape(s: BubbleShape) { localStorage.setItem(SHAPE_KEY, s); applyShape(s); }
 
