@@ -123,7 +123,7 @@ export const BUBBLE_SHAPES: { id: BubbleShape; name: string; hint: string }[] = 
   { id: 'round', name: T('Rund'), hint: T('Weiche, runde Blasen') },
   { id: 'square', name: T('Eckig'), hint: T('Klare Kanten, minimal') },
   { id: 'compact', name: T('Kompakt'), hint: T('Enger und kleiner, mehr auf einen Blick') },
-  { id: 'cloud', name: T('Wolke'), hint: T('Weiße Blasen mit weichem Schatten, eigene zart getönt') },
+  { id: 'cloud', name: T('Wolke'), hint: T('Heller Grund, alles schwebt als weiße Karte mit weichem Schatten – in der ganzen App') },
 ];
 const SHAPE_KEY = 'inbox:bubbleShape';
 export function loadShape(): BubbleShape {
