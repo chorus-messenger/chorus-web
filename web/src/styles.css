@@ -1164,6 +1164,13 @@ input.switch:checked::after { left: 2px; transform: translateX(20px); }
 @keyframes typing-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-4px); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .typing-dots i { animation: none; } }
 .chat-preview.typing-text { color: var(--accent); font-style: italic; }
+/* Chatliste: statt „schreibt …“ hüpfende Punkte in einer kleinen Blase */
+.list-typing { display: inline-flex; gap: 3px; align-items: center; padding: 5px 8px; border-radius: 11px 11px 11px 4px; background: var(--bg-3); vertical-align: middle; }
+.list-typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); animation: typing-dot 1.2s ease-in-out infinite; }
+.list-typing i:nth-child(2) { animation-delay: .15s; }
+.list-typing i:nth-child(3) { animation-delay: .3s; }
+.chat-item.on .list-typing, .chat-item.selected .list-typing { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+@media (prefers-reduced-motion: reduce) { .list-typing i { animation: none; } }
 
 /* GIFs */
 .gif-badge { font-size: 10px; font-weight: 800; letter-spacing: .03em; line-height: 1; padding: 3px 4px; border: 1.8px solid currentColor; border-radius: 5px; }
@@ -1310,7 +1317,7 @@ html .chat-view.own-bg { background: var(--chat-bg-own); }
 .shape-tile i.a { width: 62px; border-radius: 10px; } .shape-tile i.b { width: 44px; justify-self: start; margin-left: 10px; background: var(--bubble-in); border-radius: 10px; }
 .shape-tile.square i { border-radius: 3px; } .shape-tile.compact i { height: 12px; border-radius: 7px; }
 .shape-tile.cloud i.a { background: color-mix(in srgb, var(--bubble-out) 22%, var(--bg)); }
-.shape-tile.cloud i.b { background: var(--bg); box-shadow: 0 1px 3px rgba(15,30,60,.18); }
+.shape-tile.cloud i.b { background: var(--bg); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
 
 /* Vom Gegenüber gelöscht, Inhalt behalten / Bearbeitungsverlauf */
 .bubble.kept-deleted > :not(.meta):not(.del-tag):not(.sender) { opacity: .6; }
@@ -1670,8 +1677,8 @@ button.today-line:hover { background: var(--bg-2); }
 
 /* Blasen-Stil „Wolke“ (Designrunde 2026-12-14): heller Grund, weiße Blasen mit weichem Schatten,
    eigene Blasen zart in der Blasenfarbe getönt mit dunkler Schrift. Eigener Chat-Hintergrund hat Vorrang. */
-html.shape-cloud { --cloud-bg: #eef2f7; --cloud-in: #ffffff; --cloud-mix: 20%; --cloud-base: #ffffff; --cloud-out-ink: #0f172a;
-  --cloud-shadow: 0 1px 2px rgba(15,30,60,.08), 0 4px 12px rgba(15,30,60,.05); }
+html.shape-cloud { --cloud-bg: #f3f3f5; --cloud-in: #ffffff; --cloud-mix: 20%; --cloud-base: #ffffff; --cloud-out-ink: #0f172a;
+  --cloud-shadow: 0 1px 2px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.05); }
 @media (prefers-color-scheme: dark) {
   html.shape-cloud { --cloud-bg: #0d1014; --cloud-in: #1e232d; --cloud-mix: 40%; --cloud-base: #161a22; --cloud-out-ink: #f1f5f9;
     --cloud-shadow: 0 1px 2px rgba(0,0,0,.4); }
@@ -1697,9 +1704,9 @@ html.shape-cloud .look-preview .pv.out { background: color-mix(in srgb, var(--pv
 html.shape-cloud {
   --bg: var(--cloud-in); --bg-2: var(--cloud-bg); --bg-3: color-mix(in srgb, var(--ink) 6%, var(--cloud-in));
   --line: color-mix(in srgb, var(--ink) 7%, transparent);
-  --shadow: 0 18px 50px rgba(15,30,60,.16), 0 2px 8px rgba(15,30,60,.06);
+  --shadow: 0 18px 50px rgba(0,0,0,.16), 0 2px 8px rgba(0,0,0,.06);
   --unread: var(--accent);
-  --cloud-lift: 0 1px 2px rgba(15,30,60,.06), 0 6px 18px rgba(15,30,60,.07);
+  --cloud-lift: 0 1px 2px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.07);
 }
 @media (prefers-color-scheme: dark) {
   html.shape-cloud { --shadow: 0 18px 50px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.05); --cloud-lift: 0 1px 2px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.04); }
@@ -1722,7 +1729,7 @@ html.shape-cloud .chats { padding: 0 6px; }
 html.shape-cloud .chat-item { border-radius: 18px; transition: background .15s, box-shadow .15s; }
 @media (hover: hover) { html.shape-cloud .chat-item:hover { background: color-mix(in srgb, var(--cloud-in) 60%, transparent); } }
 html.shape-cloud .chat-item.on, html.shape-cloud .chat-item.selected { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
-html.shape-cloud .chat-item .avatar { box-shadow: 0 0 0 2px var(--cloud-in), 0 2px 6px rgba(15,30,60,.10); }
+html.shape-cloud .chat-item .avatar { box-shadow: 0 0 0 2px var(--cloud-in), 0 2px 6px rgba(0,0,0,.10); }
 html.shape-cloud .badge:not(.muted) { box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent); }
 html.shape-cloud .fab { box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 45%, transparent); }
 html.shape-cloud .tip { background: var(--cloud-in); box-shadow: var(--cloud-lift); border: 0; }
@@ -1741,7 +1748,7 @@ html.shape-cloud .to-bottom { background: var(--cloud-in); box-shadow: var(--clo
 html.shape-cloud .menu, html.shape-cloud .att-menu, html.shape-cloud .composer-emoji { border-radius: 20px; }
 html.shape-cloud .msg-menu { border-radius: 22px; }
 html.shape-cloud .modal { border-radius: 28px; }
-html.shape-cloud .modal-bg { background: rgba(15,30,60,.28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+html.shape-cloud .modal-bg { background: rgba(0,0,0,.28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 html.shape-cloud .toast { background: var(--cloud-in); color: var(--ink); box-shadow: var(--shadow); border-radius: 999px; }
 html.shape-cloud .btn { border-radius: 999px; }
 html.shape-cloud .btn:not(.primary):not(.ghost) { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
