@@ -437,7 +437,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
           <button className="icon-btn" onClick={() => stopRec(true)} aria-label="Verwerfen"><Icon name="trash" /></button>
           <span className="rec-dot" /> <span className="rec-time">{duration(rec.secs)}</span>
           <span className="rec-hint">{T('Aufnahme läuft …')}</span>
-          <button className="send-btn" onClick={() => stopRec(false)} aria-label={T('Sprachnachricht senden')}><Icon name="send" /></button>
+          <button className="send-btn" data-net={chat.network} style={{ ['--net-bg' as any]: `var(--bubble-${chat.network})`, ['--net-ink' as any]: `var(--bubble-${chat.network}-ink)` }} onClick={() => stopRec(false)} aria-label={T('Sprachnachricht senden')}><Icon name="send" /></button>
         </div>
       ) : (
         <div className={`composer ${text.trim() ? 'compact' : ''}`}>
@@ -457,7 +457,7 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
           {hasContent || editing ? (
             <>
             {!editing && !files.length && <button className="icon-btn tool" onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={() => setWhen(true)} title={T('Später senden')} aria-label={T('Später senden')}><Icon name="clock" /></button>}
-            <button className="send-btn" onPointerDown={(e) => { keepKeyboard(e); if (!files.length) pressStart(); }} onPointerUp={pressEnd} onPointerLeave={pressEnd} onMouseDown={keepKeyboard}
+            <button className="send-btn" data-net={chat.network} style={{ ['--net-bg' as any]: `var(--bubble-${chat.network})`, ['--net-ink' as any]: `var(--bubble-${chat.network}-ink)` }} onPointerDown={(e) => { keepKeyboard(e); if (!files.length) pressStart(); }} onPointerUp={pressEnd} onPointerLeave={pressEnd} onMouseDown={keepKeyboard}
               onContextMenu={(e) => { if (!editing && !files.length) { e.preventDefault(); setWhen(true); } }}
               onClick={() => { if (sendPress.current === -1) { sendPress.current = null; return; } if (isTouch() && document.activeElement === ta.current) ta.current?.focus(); send(); }} aria-label={T('Senden')} title={T('Senden (gedrückt halten: später senden)')}><Icon name={editing ? 'check' : 'send'} /></button>
             </>
