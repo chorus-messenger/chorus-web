@@ -152,4 +152,16 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
 }
 
 // Gespeicherten Stand (IndexedDB) vor dem ersten Zeichnen holen, damit die Chatliste sofort dasteht
+// Scrollbalken nur beim Scrollen zeigen (Stil in styles.css, [data-scrolling])
+{
+  const timers = new WeakMap<Element, number>();
+  document.addEventListener('scroll', (e) => {
+    const el = e.target === document ? document.documentElement : e.target;
+    if (!(el instanceof Element)) return;
+    if (!el.hasAttribute('data-scrolling')) el.setAttribute('data-scrolling', '');
+    clearTimeout(timers.get(el));
+    timers.set(el, window.setTimeout(() => el.removeAttribute('data-scrolling'), 900));
+  }, { capture: true, passive: true });
+}
+
 void preloadSnapshot().finally(() => createRoot(document.getElementById('root')!).render(<StrictMode><Guard><App /></Guard></StrictMode>));
