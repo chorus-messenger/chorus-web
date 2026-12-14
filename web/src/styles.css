@@ -1291,12 +1291,14 @@ html .chat-view.own-bg { background: var(--chat-bg-own); }
 .theme-sheet .look-preview { margin: 0 0 6px; }
 .theme-sheet h4 { margin: 14px 0 8px; font-size: 13px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .03em; }
 .theme-sheet .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
-.shape-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.shape-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .shape-tile { display: grid; gap: 6px; justify-items: center; padding: 10px 6px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; }
 .shape-tile.on { border-color: var(--accent); background: var(--accent-soft); }
 .shape-tile i { display: block; height: 18px; background: var(--bubble-out); }
 .shape-tile i.a { width: 62px; border-radius: 10px; } .shape-tile i.b { width: 44px; justify-self: start; margin-left: 10px; background: var(--bubble-in); border-radius: 10px; }
 .shape-tile.square i { border-radius: 3px; } .shape-tile.compact i { height: 12px; border-radius: 7px; }
+.shape-tile.cloud i.a { background: color-mix(in srgb, var(--bubble-out) 22%, var(--bg)); }
+.shape-tile.cloud i.b { background: var(--bg); box-shadow: 0 1px 3px rgba(15,30,60,.18); }
 
 /* Vom Gegenüber gelöscht, Inhalt behalten / Bearbeitungsverlauf */
 .bubble.kept-deleted > :not(.meta):not(.del-tag):not(.sender) { opacity: .6; }
@@ -1652,3 +1654,26 @@ button.today-line:hover { background: var(--bg-2); }
   .composer-emoji .emoji-tabs button { padding: 4px 0; }
   .composer-emoji .emoji-grid { grid-template-columns: repeat(9, 1fr); }
 }
+
+/* Blasen-Stil „Wolke“ (Designrunde 2026-12-14): heller Grund, weiße Blasen mit weichem Schatten,
+   eigene Blasen zart in der Blasenfarbe getönt mit dunkler Schrift. Eigener Chat-Hintergrund hat Vorrang. */
+html.shape-cloud { --cloud-bg: #eef2f7; --cloud-in: #ffffff; --cloud-mix: 20%; --cloud-base: #ffffff; --cloud-out-ink: #0f172a;
+  --cloud-shadow: 0 1px 2px rgba(15,30,60,.08), 0 4px 12px rgba(15,30,60,.05); }
+@media (prefers-color-scheme: dark) {
+  html.shape-cloud { --cloud-bg: #0d1014; --cloud-in: #1e232d; --cloud-mix: 40%; --cloud-base: #161a22; --cloud-out-ink: #f1f5f9;
+    --cloud-shadow: 0 1px 2px rgba(0,0,0,.4); }
+}
+html.shape-cloud:not(.has-chat-bg) .chat-view:not(.own-bg) { background: var(--cloud-bg); }
+html.shape-cloud .bubble { border-radius: 20px; padding: 9px 13px 8px; }
+html.shape-cloud .msg.in .bubble { background: var(--cloud-in); box-shadow: var(--cloud-shadow); border-bottom-left-radius: 6px; }
+html.shape-cloud .msg.out .bubble { background: color-mix(in srgb, var(--bubble-out) var(--cloud-mix), var(--cloud-base)); color: var(--cloud-out-ink); border-bottom-right-radius: 6px; }
+html.shape-cloud .bubble.big-emoji { box-shadow: none !important; }
+html.shape-cloud .msg.out .voice-play .icon { color: var(--cloud-out-ink); }
+html.shape-cloud .look-preview { background: var(--cloud-bg); }
+html.shape-cloud .look-preview .pv.in { background: var(--cloud-in); box-shadow: var(--cloud-shadow); border-radius: 18px 18px 18px 5px; }
+html.shape-cloud .look-preview .pv.out { background: color-mix(in srgb, var(--pv, var(--bubble-out)) var(--cloud-mix), var(--cloud-base)) !important; color: var(--cloud-out-ink) !important; border-radius: 18px 18px 5px 18px; }
+
+/* Zitate (Antworten) in der Farbe der zitierten Person, wie die Namen in Gruppen */
+.quote { border-left-color: var(--q, currentColor); background: color-mix(in srgb, var(--q, #7f7f7f) 12%, transparent); }
+.quote b { color: var(--q, inherit); }
+.msg.out .quote b { color: inherit; }

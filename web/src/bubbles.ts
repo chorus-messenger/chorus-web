@@ -116,22 +116,25 @@ export async function setCustomBg(file: File): Promise<void> {
   } finally { URL.revokeObjectURL(url); }
 }
 
-/** Blasen-Stil: rund (Standard), eckig-minimal, kompakt (enger, kleiner, für Vielschreiber) */
-export type BubbleShape = 'round' | 'square' | 'compact';
+/** Blasen-Stil: rund (Standard), eckig-minimal, kompakt (enger, kleiner, für Vielschreiber),
+ *  Wolke (weiße Blasen mit weichem Schatten auf hellem Grund, eigene zart getönt; Designrunde 2026-12-14) */
+export type BubbleShape = 'round' | 'square' | 'compact' | 'cloud';
 export const BUBBLE_SHAPES: { id: BubbleShape; name: string; hint: string }[] = [
   { id: 'round', name: T('Rund'), hint: T('Weiche, runde Blasen') },
   { id: 'square', name: T('Eckig'), hint: T('Klare Kanten, minimal') },
   { id: 'compact', name: T('Kompakt'), hint: T('Enger und kleiner, mehr auf einen Blick') },
+  { id: 'cloud', name: T('Wolke'), hint: T('Weiße Blasen mit weichem Schatten, eigene zart getönt') },
 ];
 const SHAPE_KEY = 'inbox:bubbleShape';
 export function loadShape(): BubbleShape {
   const s = localStorage.getItem(SHAPE_KEY);
-  return s === 'square' || s === 'compact' ? s : 'round';
+  return s === 'square' || s === 'compact' || s === 'cloud' ? s : 'round';
 }
 export function applyShape(s = loadShape()) {
   const c = document.documentElement.classList;
   c.toggle('shape-square', s === 'square');
   c.toggle('shape-compact', s === 'compact');
+  c.toggle('shape-cloud', s === 'cloud');
 }
 export function saveShape(s: BubbleShape) { localStorage.setItem(SHAPE_KEY, s); applyShape(s); }
 

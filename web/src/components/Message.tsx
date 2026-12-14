@@ -158,7 +158,7 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
       <div className={`bubble ${m.poll ? 'has-poll' : ''} ${big ? 'big-emoji' : ''} ${media && !m.text ? 'media-only' : ''} ${media && m.text ? 'has-media' : ''} ${m.deleted ? (kept ? 'kept-deleted' : 'deleted') : ''}`}>
         {showName && group && !m.fromMe && <div className="sender" style={{ color: `hsl(${hue(m.senderName)} 50% 42%)` }}>{m.senderName}</div>}
         {replied !== undefined && m.replyToRemoteId && (
-          <button className="quote" onClick={() => onJump(m.replyToRemoteId!)}>
+          <button className="quote" style={replied ? { ['--q' as string]: replied.fromMe ? 'var(--accent)' : `hsl(${hue(replied.senderName)} 50% 42%)` } : undefined} onClick={() => onJump(m.replyToRemoteId!)}>
             <b>{replied ? (replied.fromMe ? T('Du') : replied.senderName) : T('Nachricht')}</b>
             <span>{replied ? previewOf(replied) : T('Ältere Nachricht')}</span>
           </button>

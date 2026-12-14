@@ -27,7 +27,7 @@ export function ChatThemeSheet({ chat, onClose }: { chat: Chat; onClose: () => v
         {scope === 'all' ? <div className="modal-body ios-settings look-all"><BubbleSection nets={[]} /></div> : <div className="modal-body">
           <div className="look-preview" style={{ background: bgCss }}>
             <span className="pv in">{T('Hast du heute Abend Zeit? 🍕')}</span>
-            <span className="pv out" style={{ background: color, color: ink(color) }}>{T('Klar, um acht bei dir?')}</span>
+            <span className="pv out" style={{ background: color, color: ink(color), ['--pv' as string]: color }}>{T('Klar, um acht bei dir?')}</span>
           </div>
 
           <h4>{T('Meine Sprechblasen')}</h4>
