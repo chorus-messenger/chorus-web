@@ -9,6 +9,8 @@ const MineSheet = lazyNamed(() => import('./components/MineSheet'), 'MineSheet')
 const Settings = lazyNamed(() => import('./components/Settings'), 'Settings');
 const AccountWizard = lazyNamed(() => import('./components/AccountWizard'), 'AccountWizard');
 const NewChat = lazyNamed(() => import('./components/NewChat'), 'NewChat');
+const SidePanel = lazyNamed(() => import('./components/SidePanel'), 'SidePanel');
+const Today = lazyNamed(() => import('./components/Today'), 'Today');
 import { api, connectEvents, type Account, type Chat, type HubEvent, type MediaKind, type Message, type Network, type ServerState } from './api';
 import { keyStore, lastProfile } from './keys';
 import { Lock } from './components/Lock';
@@ -29,6 +31,7 @@ import { notice, undoable, useUndoHidden } from './undo';
 import { UndoToast } from './components/UndoToast';
 import { syncPrefs } from './prefs';
 import { flushQueue, restoreQueue } from './offline';
+import { useMedia } from './useMedia';
 
 /**
  * Frisch geladene Liste mit der alten abgleichen: Unveränderte Einträge behalten ihr altes Objekt.
@@ -557,10 +560,19 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     const mm = banner.msgId ? [...messages.values()].flat().find((x) => x.id === banner.msgId) : null;
     if (mm) void openAt(mm); else openChat(banner.chat.id);
   };
+  // Kontextspalte rechts (große Bildschirme), ein-/ausblendbar, Zustand bleibt
+  const wideSide = useMedia('(min-width: 1100px)');
+  const [sideOn, setSideOn] = useState(() => localStorage.getItem('inbox:side') !== '0');
+  const toggleSide = useCallback(() => setSideOn((v) => { localStorage.setItem('inbox:side', v ? '0' : '1'); return !v; }), []);
+  const showSide = !!chat && sideOn && wideSide && !solo;
+  const openPlanned = (p: { chatId: string; messageId?: string | null }) => {
+    const m = p.messageId ? [...messages.values()].flat().find((x) => x.id === p.messageId) : null;
+    if (m) void openAt(m); else openChat(p.chatId);
+  };
   const playing = !!usePlayer().track;
   const planned = usePlanned();
   return (
-    <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}${solo ? ' solo' : ''}`}>
+    <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}${solo ? ' solo' : ''}${showSide ? ' side-on' : ''}`}>
       <PlayerBar chatTitle={(id) => chats.get(id)?.title ?? ''} onOpen={openChat} />
       <Rail filter={filter} setFilter={setFilter} accounts={nets} chats={sortedChats} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} />
       <ChatList
@@ -572,21 +584,33 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       />
       <main className="pane-chat">
         {chat ? (
-          <ChatView key={chat.id} chat={chat} account={account} messages={merged} onBack={() => (solo ? window.close() : openChat(null))} loadOlder={loadOlder} solo={solo}
+          <ChatView key={chat.id} chat={chat} account={account} messages={merged} onBack={() => (solo ? window.close() : openChat(null))} loadOlder={loadOlder} solo={solo} side={wideSide && !solo ? { on: sideOn, toggle: toggleSide } : undefined}
             linked={linkedIds.map((id) => chats.get(id)!).filter(Boolean)} accounts={accounts} focus={focus} planned={planned}
             onGallery={() => setGallery({ ids: linkedIds, title: chat.title })} onOpenMessage={openAt}
             onRemove={() => { const id = chat.id; openChat(null); removeChats([id]); }}
             onPatchChat={async (p) => { const c = await api.patchChat(chat.id, p); setChats((cs) => new Map(cs).set(c.id, c)); }}
             onChat={(c) => setChats((cs) => new Map(cs).set(c.id, c))} />
         ) : (
+          nets.length > 0 && chatsLoaded ? (
+            <Suspense fallback={null}><Today chats={sortedChats} planned={planned} name={server.profile?.name ?? ''} onOpen={openChat} onOpenPlanned={openPlanned}
+              onChats={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) n.set(c.id, c); return n; })} /></Suspense>
+          ) : (
           <div className="empty-chat">
             <img src="/icon.svg?v=4" width={72} alt="" />
             <h2>{T('Chorus')}</h2>
             <p>{T('Wähle links einen Chat aus.')}</p>
             {!nets.length && <button className="btn primary" onClick={() => setPanel('add')}>{T('Messenger verbinden')}</button>}
           </div>
+          )
         )}
       </main>
+      {showSide && chat && (
+        <div className="pane-side">
+          <Suspense fallback={null}><SidePanel key={chat.id} chat={chat} linked={linkedIds.map((id) => chats.get(id)!).filter(Boolean)} messages={merged} planned={planned}
+            onChat={(c) => setChats((cs) => new Map(cs).set(c.id, c))} onGallery={() => setGallery({ ids: linkedIds, title: chat.title })}
+            onOpenMessage={(m) => void openAt(m)} onClose={toggleSide} /></Suspense>
+        </div>
+      )}
       <Suspense fallback={null}>{panel === 'add' && <AccountWizard server={server} accounts={nets} onClose={() => setPanel(null)} />}</Suspense>
       <Suspense fallback={null}>{panel === 'new' && <NewChat chats={sortedChats} accounts={nets} onOpen={openChat} onClose={() => setPanel(null)}
         onFound={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) if (!n.has(c.id)) n.set(c.id, c); return n; })} />}</Suspense>

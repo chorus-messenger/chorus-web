@@ -34,7 +34,9 @@ const TTLS: [number, string][] = [[0, T('Nie')], [3600, T('1 Std.')], [86400, T(
 
 /** „Englisch“ → „Englischen“ (aus dem Englischen) */
 
-export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove, solo }: {
+export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove, solo, side }: {
+  /** Große Bildschirme: Kontextspalte rechts ein-/ausblenden */
+  side?: { on: boolean; toggle: () => void };
   /** Chat läuft in einem eigenen Fenster (Zurück schließt das Fenster) */
   solo?: boolean;
   chat: Chat; account?: Account; messages?: Message[]; onBack: () => void; loadOlder: () => Promise<boolean>;
@@ -43,6 +45,11 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   onPatchChat: (p: Partial<Pick<Chat, 'pinned' | 'muted' | 'archived'>>) => Promise<void>; onChat: (c: Chat) => void;
 }) {
   const [contact, setContact] = useState(false);
+  useEffect(() => { // „Profil“ in der Kontextspalte
+    const h = (e: Event) => { if ((e as CustomEvent<string>).detail === chat.id) setContact(true); };
+    window.addEventListener('chorus:contact', h);
+    return () => window.removeEventListener('chorus:contact', h);
+  }, [chat.id]);
   // Nachrichten, deren Löschen noch rückgängig gemacht werden kann, schon ausblenden
   const hiddenIds = useUndoHidden();
   const messages = useMemo(() => hiddenIds.size && allMessages ? allMessages.filter((m) => !hiddenIds.has(m.id)) : allMessages, [allMessages, hiddenIds]);
@@ -468,6 +475,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
           <small>{chat.peer ? <><span className="dot" style={{ background: NETWORKS.email.color }} />{chat.peer.name !== chat.peer.id ? chat.peer.name : chat.peer.id}</> : multi ? linked.map((c) => <Fragment key={c.id}><span className="dot" style={{ background: NETWORKS[c.network].color }} />{NETWORKS[c.network].name} </Fragment>) : notes ? <>{T('Nur für dich, auf allen Geräten')}{ttl ? ` · ⏳ ${TTLS.find((x) => x[0] === ttl)?.[1] ?? ''}` : ''}</> : <><span className="dot" style={{ background: NETWORKS[chat.network].color }} />{NETWORKS[chat.network].name}{account && account.label !== NETWORKS[chat.network].name ? ` · ${account.label}` : ''}</>}{!connected && T(' · nicht verbunden')}{chat.quiet && <span title={T('Unsichtbar lesen')}> · 🔒</span>}{tr?.on && <span> · 🌐 {tr.langName ?? T('Übersetzung an')}</span>}{chat.autopilot?.on && <span className="autopilot-tag"> {T('· 🤖 Autobot (')}{chat.autopilot.max - chat.autopilot.used} {T('übrig)')}</span>}</small>
         </div>
         </button>
+        {side && <button className={`icon-btn side-toggle${side.on ? ' on' : ''}`} onClick={side.toggle} aria-label={T('Infos zum Chat')} title={side.on ? T('Infospalte ausblenden') : T('Infospalte einblenden')}><Icon name="info" /></button>}
         <button className={`icon-btn ai-compose ${aiOpen ? 'on' : ''}`} onClick={() => setAiOpen((v) => !v)} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="sparkle" /></button>
         <div className="menu-wrap">
           <button className="icon-btn" onClick={() => setHeadMenu((v) => !v)} aria-label={T('Chat-Menü')}><Icon name="more" /></button>

@@ -130,6 +130,14 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
     groups.set(r.emoji, g);
   }
   const myReaction = m.reactions.find((r) => r.fromMe)?.emoji ?? null;
+  // Übersetzung: darunter (Handy) bzw. auf großen Bildschirmen neben dem Original (zwei Spalten, per CSS)
+  const trNode = m.translation ? (() => {
+    // Eigene, übersetzt gesendete Nachricht: darunter steht das deutsche Original. Sonst die deutsche Übersetzung.
+    const orig = m.fromMe && !m.translationFrom;
+    const from = m.translationFrom ? adjLang(m.translationFrom) : trLang;
+    return <div className={`translation ${orig ? 'orig' : ''}`}><Icon name="globe" size={13} /> <span>{orig ? <><small>{T('Original')}</small>{m.translation}</> : <>{from && <small>{T('Aus dem')}{' '}{from}</small>}{m.translation}</>}</span></div>;
+  })() : null;
+  const pair = !!trNode && !!m.text && !big && !m.poll && !m.deleted;
 
   return (
     <div ref={row} className={`msg ${m.fromMe ? 'out' : 'in'}${showName ? ' first' : ''}${senderAvatar !== undefined ? ' with-av' : ''}${selecting ? ' selecting' : ''}${selected ? ' sel' : ''}`} data-remote={m.remoteId} data-id={m.id}
@@ -168,16 +176,11 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
           {m.attachments.map((a, i) => mosaic && isTile(a) ? null : <AttachmentView key={i} m={m} a={a} i={i} />)}
           {hasAudio(m) && <Transcript m={m} onTranscribe={onTranscribe} onSummarize={onSummarize} />}
           {m.poll ? <PollView m={m} /> : <>
-            {m.text && (big ? <BigEmoji text={m.text} /> : <div className="text">{linkify(m.text)}</div>)}
+            {m.text && (big ? <BigEmoji text={m.text} /> : pair ? <div className="tr-pair"><div className="text">{linkify(m.text)}</div>{trNode}</div> : <div className="text">{linkify(m.text)}</div>)}
             {m.text && !big && !m.attachments.length && !m.html && <LinkCard text={m.text} />}
           </>}
           {m.html && <button className="mail-orig" onClick={() => openMail(m)}><Icon name="file" size={14} />{T('Original-E-Mail ansehen')}</button>}
-          {m.translation && (() => {
-            // Eigene, übersetzt gesendete Nachricht: darunter steht das deutsche Original. Sonst die deutsche Übersetzung.
-            const orig = m.fromMe && !m.translationFrom;
-            const from = m.translationFrom ? adjLang(m.translationFrom) : trLang;
-            return <div className={`translation ${orig ? 'orig' : ''}`}><Icon name="globe" size={13} /> <span>{orig ? <><small>{T('Original')}</small>{m.translation}</> : <>{from && <small>{T('Aus dem')}{' '}{from}</small>}{m.translation}</>}</span></div>;
-          })()}
+          {!pair && trNode}
         </>}
         <span className="meta">
           {reminder && <span className="remind-tag" title={T('Erinnerung')}>⏰ {whenLabel(reminder)}</span>}
