@@ -43,8 +43,11 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
     }, 200);
     return () => { off = true; clearTimeout(t); };
   }, [q]);
-  const phoneAccounts = accounts.filter((a) => (a.network === 'signal' || a.network === 'whatsapp') && a.status.state === 'connected');
-  const [acc, setAcc] = useState(phoneAccounts[0]?.id ?? '');
+  // Neuer Empfänger: Nummer (Signal, WhatsApp, Telegram) oder @Name (nur Telegram)
+  const phoneAccounts = accounts.filter((a) => (a.network === 'signal' || a.network === 'whatsapp' || a.network === 'telegram') && a.status.state === 'connected');
+  const [manual, setManual] = useState(false);
+  const [to, setTo] = useState('');
+  const [accPick, setAcc] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -57,12 +60,19 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
       .sort((a, b) => Number(a.kind !== 'direct') - Number(b.kind !== 'direct') || a.title.localeCompare(b.title, locale))
       .slice(0, 300);
   }, [chats, found, q, bulk]);
-  const looksLikePhone = /^[+0][\d\s\-/()]{6,}$/.test(q.trim());
+  const isPhone = (v: string) => /^[+0][\d\s\-/().]{6,}$/.test(v.trim());
+  const isName = (v: string) => /^@[A-Za-z][A-Za-z0-9_]{3,31}$/.test(v.trim()) || (manual && /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(v.trim()));
+  const looksLikePhone = isPhone(q) || isName(q);
+  const target = manual ? to.trim() : q.trim();
+  const targetKind = isName(target) ? 'name' : isPhone(target) ? 'phone' : null;
+  const usable = targetKind === 'name' ? phoneAccounts.filter((a) => a.network === 'telegram') : phoneAccounts;
+  const acc = usable.some((a) => a.id === accPick) ? accPick : usable[0]?.id ?? '';
+  const accName = (a: Account) => NETWORKS[a.network].name + (a.label !== NETWORKS[a.network].name ? ` (${a.label})` : '');
 
-  const byPhone = async (phone = q.trim()) => {
+  const byPhone = async (dest = target, via = acc) => {
     setBusy(true); setErr('');
-    try { const c = await api.startChat(acc, phone); onFound([c]); onOpen(c.id); onClose(); }
-    catch (e: any) { setErr(e.message); }
+    try { const c = await api.startChat(via, { to: dest }); onFound([c]); onOpen(c.id); onClose(); }
+    catch (e: any) { setErr(serverText(e.message)); }
     finally { setBusy(false); }
   };
 
@@ -71,6 +81,7 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Neue Nachricht')}>
         <header className="modal-head">
           <h2>{bulk ? T('Massen-Nachricht') : T('Neue Nachricht')}</h2>
+          {!bulk && <button className={`icon-btn${manual ? ' on' : ''}`} onClick={() => { setManual((v) => !v); setErr(''); }} aria-label={T('Neuer Empfänger')} aria-pressed={manual} title={T('An eine neue Nummer oder einen Telegram-Namen schreiben')}><Icon name="plus" /></button>}
           {broadcastOn && <button className={`icon-btn${bulk ? ' on' : ''}`} onClick={() => { setBulk((v) => !v); setErr(''); }} aria-label={T('Massen-Nachricht')} title={T('Eine Nachricht einzeln an mehrere Kontakte')}><Icon name="megaphone" /></button>}
           <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
         </header>
@@ -100,21 +111,29 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
               {err && <div className="error">{err}</div>}
             </div>
           )}
-          {!bulk && looksLikePhone && (
-            <div className="newchat-phone">
-              {phoneAccounts.length ? (<>
-                <span>{T('An')}{' '}<b>{q.trim()}</b> {T('schreiben über')}</span>
+          {!bulk && (manual || looksLikePhone) && (
+            <form className="newchat-phone" onSubmit={(e) => { e.preventDefault(); if (targetKind && acc && !busy) void byPhone(); }}>
+              {manual ? (
+                <label className="field"><span>{T('Neuer Empfänger')}</span>
+                  <input className="input" autoFocus autoComplete="off" autoCorrect="off" autoCapitalize="none" inputMode="text" placeholder={T('Telefonnummer oder @Telegram-Name')} value={to} onChange={(e) => { setTo(e.target.value); setErr(''); }} />
+                </label>
+              ) : <span>{T('An')}{' '}<b>{target}</b> {T('schreiben über')}</span>}
+              {!phoneAccounts.length ? <span className="muted">{T('Verbinde zuerst Signal, WhatsApp oder Telegram.')}</span>
+                : targetKind === 'name' && !usable.length ? <span className="muted">{T('Namen (@…) gehen nur bei Telegram. Verbinde Telegram oder gib eine Nummer ein.')}</span>
+                : (
                 <div className="row gap">
-                  {phoneAccounts.length > 1 ? (
-                    <select className="input" value={acc} onChange={(e) => setAcc(e.target.value)}>
-                      {phoneAccounts.map((a) => <option key={a.id} value={a.id}>{NETWORKS[a.network].name}{a.label !== NETWORKS[a.network].name ? ` (${a.label})` : ''}</option>)}
+                  {manual && <span className="muted small">{T('Über')}</span>}
+                  {usable.length > 1 ? (
+                    <select className="input" value={acc} onChange={(e) => setAcc(e.target.value)} aria-label={T('Über welches Konto')}>
+                      {usable.map((a) => <option key={a.id} value={a.id}>{accName(a)}</option>)}
                     </select>
-                  ) : <span className="pill on">{NETWORKS[phoneAccounts[0].network].name}</span>}
-                  <button className="btn primary" disabled={busy} onClick={() => byPhone()}>{busy ? <span className="spinner" /> : T('Chat öffnen')}</button>
+                  ) : usable[0] && <span className="pill on">{accName(usable[0])}</span>}
+                  <button type="submit" className="btn primary" disabled={busy || !targetKind || !acc}>{busy ? <span className="spinner" /> : T('Chat öffnen')}</button>
                 </div>
-              </>) : <span className="muted">{T('Über die Nummer geht es bei Signal und WhatsApp. Verbinde zuerst einen der beiden.')}</span>}
+              )}
+              {manual && target && !targetKind && <small className="muted">{T('Nummer mit Ländervorwahl (+49 …) oder Telegram-Name mit @.')}</small>}
               {err && <div className="error">{err}</div>}
-            </div>
+            </form>
           )}
           <ul className="chats">
             {list.map((c) => (
@@ -140,11 +159,11 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
                   const can = !!b.chatId || (!!phone && phoneAccounts.length > 0);
                   return (
                     <li key={b.name}>
-                      <button className="chat-item" disabled={!can || busy} onClick={() => { if (b.chatId) { onOpen(b.chatId); onClose(); } else if (phone) void byPhone('+' + phone); }}>
+                      <button className="chat-item" disabled={!can || busy} onClick={() => { if (b.chatId) { onOpen(b.chatId); onClose(); } else if (phone) void byPhone('+' + phone, phoneAccounts.some((a) => a.id === accPick) ? accPick : phoneAccounts[0]?.id ?? ''); }}>
                         <Avatar name={b.name} />
                         <span className="chat-main">
                           <span className="chat-top"><span className="chat-title">{b.name}</span></span>
-                          <span className="chat-bottom"><span className="chat-preview">{phone ? `+${phone}` : b.keys[0]}{!can ? ` · ${T('Signal oder WhatsApp verbinden')}` : phoneAccounts.length && !b.chatId ? ` · ${NETWORKS[phoneAccounts.find((a) => a.id === acc)?.network ?? phoneAccounts[0].network].name}` : ''}</span></span>
+                          <span className="chat-bottom"><span className="chat-preview">{phone ? `+${phone}` : b.keys[0]}{!can ? ` · ${T('Signal, WhatsApp oder Telegram verbinden')}` : phoneAccounts.length && !b.chatId ? ` · ${NETWORKS[phoneAccounts.find((a) => a.id === accPick)?.network ?? phoneAccounts[0].network].name}` : ''}</span></span>
                         </span>
                       </button>
                     </li>
@@ -152,7 +171,7 @@ export function NewChat({ chats, accounts, onOpen, onClose, onFound }: {
                 })}
               </>;
             })()}
-            {!list.length && !looksLikePhone && !book.length && <li className="list-empty">{T('Nichts gefunden. Du kannst auch eine Telefonnummer eingeben.')}</li>}
+            {!list.length && !looksLikePhone && !book.length && <li className="list-empty">{T('Nichts gefunden. Du kannst auch eine Telefonnummer oder einen @Telegram-Namen eingeben, oder oben auf + tippen.')}</li>}
           </ul>
         </div>
       </div>

@@ -278,6 +278,37 @@ export class TelegramAdapter implements Adapter {
       .filter((u) => u.name);
   }
 
+  /** Neuer Einzelchat: Telegram-Konto zu einer Nummer (erst ResolvePhone, sonst als Kontakt importieren) */
+  async resolvePhone(phone: string) {
+    const c = this.client;
+    if (!c) throw new Error('Telegram ist nicht verbunden');
+    let user: Api.User | undefined;
+    const r: any = await c.invoke(new Api.contacts.ResolvePhone({ phone: phone.replace(/\D/g, '') })).catch(() => null);
+    user = r?.users?.find((u: any) => u instanceof Api.User);
+    if (!user) {
+      // Fallback: als Kontakt importieren (die Nummer landet dabei im Telegram-Adressbuch)
+      const imp: any = await c.invoke(new Api.contacts.ImportContacts({ contacts: [new Api.InputPhoneContact({ clientId: bigInt(Date.now()), phone, firstName: phone, lastName: '' })] })).catch(() => null);
+      user = imp?.users?.find((u: any) => u instanceof Api.User);
+    }
+    if (!user) throw new Error('Diese Nummer ist nicht bei Telegram registriert (oder die Person lässt sich nicht über die Nummer finden).');
+    return this.userChat(user, phone);
+  }
+  /** Neuer Einzelchat über den Telegram-Namen (@name) */
+  async resolveUsername(name: string) {
+    const c = this.client;
+    if (!c) throw new Error('Telegram ist nicht verbunden');
+    const r: any = await c.invoke(new Api.contacts.ResolveUsername({ username: name.replace(/^@/, '') })).catch(() => null);
+    const user = r?.users?.find((u: any) => u instanceof Api.User);
+    if (!user) throw new Error('Diesen Telegram-Namen gibt es nicht (oder es ist eine Gruppe/ein Kanal).');
+    return this.userChat(user, '@' + name.replace(/^@/, ''));
+  }
+  private userChat(user: Api.User, fallback: string) {
+    const remoteId = utils.getPeerId(user).toString();
+    this.rememberPeer(remoteId, utils.getInputPeer(user));
+    const title = [user.firstName, user.lastName].filter(Boolean).join(' ') || (user.username ? '@' + user.username : fallback);
+    return { remoteId, title };
+  }
+
   async sendText(chat: string, text: string, replyTo?: string | null, mentions?: Mention[]) {
     const r = await this.c.sendMessage(await this.peer(chat), { message: text, replyTo: replyTo ? Number(replyTo) : undefined, formattingEntities: await this.entities(mentions) });
     return String(r.id);

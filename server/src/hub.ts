@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Store } from './db.js';
+import { chatKeys, type Store } from './db.js';
 import { toOggOpusTimed } from './audio.js';
 import type { Account, AccountStatus, Adapter, AdapterEvents, Attachment, Network, OutgoingFile, Message, Chat, Poll, PollVote, NewPoll } from './types.js';
 
@@ -826,21 +826,51 @@ export class Hub {
     return c;
   }
 
-  /** Neuen Chat per Telefonnummer anlegen (Signal, WhatsApp) */
-  async startChat(accountId: string, phoneRaw: string): Promise<Chat> {
-    let phone = phoneRaw.replace(/[\s\-\/()]/g, '');
-    if (phone.startsWith('00')) phone = '+' + phone.slice(2);
-    else if (phone.startsWith('0')) phone = '+49' + phone.slice(1);
-    if (!/^\+\d{7,15}$/.test(phone)) throw Object.assign(new Error('Bitte die Nummer mit Ländervorwahl eingeben, z. B. +49 170 1234567.'), { statusCode: 400 });
+  /** Telefonnummer der Person hinter einem Einzelchat (oder einem damit zusammengeführten), „+49…“ oder null */
+  phoneOfChat(chatId: string): string | null {
+    const c = this.store.getChat(chatId);
+    if (!c || c.kind !== 'direct') return null;
+    for (const x of [c, ...(c.link ? this.store.linkedIds(c.link).map((id) => this.store.getChat(id)) : [])]) {
+      const k = x ? chatKeys(x.remoteId, x.info?.phone).find((v) => /^\d+$/.test(v)) : undefined;
+      if (k) return '+' + k;
+    }
+    return null;
+  }
+
+  /** Neuen Einzelchat anlegen: Telefonnummer (Signal, WhatsApp, Telegram) oder @Name (Telegram).
+   *  Gibt es mit der Person auf diesem Konto schon einen Chat, wird der genommen.
+   *  linkTo: mit diesem Chat zusammenführen und künftig über den neuen Chat senden („Über …“). */
+  async startChat(accountId: string, toRaw: string, opts: { linkTo?: string } = {}): Promise<Chat> {
+    const bad = (msg: string) => Object.assign(new Error(msg), { statusCode: 400 });
+    const row = this.store.getAccountRow(accountId);
     const a = this.adapters.get(accountId);
-    if (!a) throw new Error('Konto ist nicht verbunden');
-    if (!a.resolvePhone) throw Object.assign(new Error('Bei diesem Messenger geht das nicht über die Nummer. Suche den Kontakt in der Liste.'), { statusCode: 400 });
-    const { remoteId, title } = await a.resolvePhone(phone);
-    const row = this.store.getAccountRow(accountId)!;
-    const existing = this.store.getChat(`${accountId}:${remoteId}`);
-    const chat = existing ?? this.store.upsertChat({ accountId, network: row.network, remoteId, title, kind: 'direct', lastTs: 0, lastText: '' });
-    this.emit({ type: 'chat', chat });
-    return chat;
+    if (!row || !a) throw new Error('Konto ist nicht verbunden');
+    const to = toRaw.trim();
+    let res: { remoteId: string; title: string };
+    if (/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(to)) {
+      if (!a.resolveUsername) throw bad('Namen (@…) gehen nur bei Telegram. Bei Signal und WhatsApp bitte die Telefonnummer eingeben.');
+      res = await a.resolveUsername(to);
+    } else {
+      let phone = to.replace(/[\s\-\/().]/g, '');
+      if (phone.startsWith('00')) phone = '+' + phone.slice(2);
+      else if (phone.startsWith('0')) phone = '+' + (process.env.CHORUS_COUNTRY || '49') + phone.slice(1);
+      if (!/^\+\d{7,15}$/.test(phone)) throw bad('Bitte die Nummer mit Ländervorwahl eingeben, z. B. +49 170 1234567.');
+      if (!a.resolvePhone) throw bad('Bei diesem Messenger geht das nicht über die Nummer. Suche den Kontakt in der Liste.');
+      // Schon ein Chat mit dieser Nummer auf dem Konto (z. B. Signal-UUID, WhatsApp-LID)? Dann den nehmen
+      const key = phone.slice(1);
+      const known = this.store.listChats().find((c) => c.accountId === accountId && c.kind === 'direct' && chatKeys(c.remoteId, c.info?.phone).includes(key));
+      res = known ? { remoteId: known.remoteId, title: known.netTitle ?? known.title } : await a.resolvePhone(phone);
+    }
+    const existing = this.store.getChat(`${accountId}:${res.remoteId}`);
+    const chat = existing ?? this.store.upsertChat({ accountId, network: row.network, remoteId: res.remoteId, title: res.title, kind: 'direct', lastTs: 0, lastText: '' });
+    const target = opts.linkTo ? this.store.getChat(opts.linkTo) : null;
+    if (target && target.id !== chat.id && target.kind === 'direct') {
+      const link = target.link || chat.link || randomUUID().slice(0, 12);
+      for (const id of [target.id, chat.id, ...(chat.link && chat.link !== link ? this.store.linkedIds(chat.link) : [])]) this.store.setLink(id, link);
+      this.store.setSendVia(link, chat.id);
+      for (const id of this.store.linkedIds(link)) this.emit({ type: 'chat', chat: this.store.getChat(id)! });
+    } else this.emit({ type: 'chat', chat });
+    return this.store.getChat(chat.id)!;
   }
 
   async loadHistory(chatId: string) {
