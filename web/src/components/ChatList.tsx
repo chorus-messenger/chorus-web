@@ -210,7 +210,8 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
       const free = h.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - used;
       setNewCompact((c) => {
         if (!c) { if (label.offsetWidth) labelW.current = label.offsetWidth; return free < 8; }
-        return free - labelW.current - 8 < 8;
+        // Etwas Luft (Abstand + Rundung), sonst kippt es bei fetter Überschrift endlos hin und her
+        return free - labelW.current - 24 < 8;
       });
     };
     check();

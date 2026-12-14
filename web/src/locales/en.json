@@ -1417,5 +1417,8 @@
  "Namen (@…) gehen nur bei Telegram. Bei Signal und WhatsApp bitte die Telefonnummer eingeben.": "Usernames (@…) only work with Telegram. For Signal and WhatsApp, please enter the phone number.",
  "Die Telefonnummer dieses Kontakts ist nicht bekannt. Schreib über „Neue Nachricht“ an die Nummer.": "This contact's phone number isn't known. Write to the number via “New message”.",
  "Diese Nummer ist nicht bei Telegram registriert (oder die Person lässt sich nicht über die Nummer finden).": "This number isn't registered with Telegram (or the person can't be found by number).",
- "Diesen Telegram-Namen gibt es nicht (oder es ist eine Gruppe/ein Kanal).": "This Telegram username doesn't exist (or it's a group/channel)."
+ "Diesen Telegram-Namen gibt es nicht (oder es ist eine Gruppe/ein Kanal).": "This Telegram username doesn't exist (or it's a group/channel).",
+ "Lavendel": "Lavender",
+ "Pastell": "Pastel",
+ "Standard: zarter Farbverlauf im Hintergrund, weiße Karten mit großen Radien, kräftige Überschriften – in der ganzen App": "Default: soft colour gradient in the background, white cards with large radii, bold headings – across the whole app"
 }

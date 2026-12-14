@@ -1,10 +1,10 @@
 /* Chorus – eigenes Design. Hell/Dunkel automatisch. */
 :root {
   /* App-Farbe: --brand* setzt applyAccent() je nach Wahl (Einstellungen → Darstellung) */
-  --brand: #2563eb;
-  --brand-soft: #eff6ff;
-  --brand-dark: #60a5fa;
-  --brand-dark-soft: #172340;
+  --brand: #7c3aed;
+  --brand-soft: #f1edff;
+  --brand-dark: #a78bfa;
+  --brand-dark-soft: #241d42;
   --accent: var(--brand);
   --accent-soft: var(--brand-soft);
   --accent-ink: #ffffff;
@@ -1313,6 +1313,9 @@ html .chat-view.own-bg { background: var(--chat-bg-own); }
 .shape-tile.square i { border-radius: 3px; } .shape-tile.compact i { height: 12px; border-radius: 7px; }
 .shape-tile.cloud i.a { background: color-mix(in srgb, var(--bubble-out) 22%, var(--bg)); }
 .shape-tile.cloud i.b { background: var(--bg); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.shape-tile.pastel { background: linear-gradient(135deg, #eef2ff, #f5f3ff 50%, #fdf2f8); }
+.shape-tile.pastel i.a { border-radius: 12px; background: color-mix(in srgb, var(--bubble-out) 22%, #fff); }
+.shape-tile.pastel i.b { border-radius: 12px; background: #fff; box-shadow: 0 2px 6px rgba(76,29,149,.14); }
 
 /* Vom Gegenüber gelöscht, Inhalt behalten / Bearbeitungsverlauf */
 .bubble.kept-deleted > :not(.meta):not(.del-tag):not(.sender) { opacity: .6; }
@@ -1633,8 +1636,9 @@ button.side-row:hover b, button.side-row:hover span { color: var(--accent); }
 .side-link:hover { text-decoration: underline; }
 
 .today { height: 100%; overflow-y: auto; padding: 40px clamp(20px, 5vw, 64px) 32px; }
-.today-head h1 { margin: 0; font-size: 28px; letter-spacing: -.01em; }
-.today-head p { margin: 4px 0 22px; text-transform: capitalize; }
+.today-head h1 { margin: 0 0 22px; font-size: 28px; letter-spacing: -.01em; }
+.today-date { margin: 0 0 4px; color: var(--ink-3); text-transform: capitalize; }
+.today-br { display: none; }
 .today-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; max-width: 1100px; }
 .today-card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
 .today-card.wide { grid-column: 1 / -1; }
@@ -1777,3 +1781,77 @@ html.shape-cloud .swipe-fg { background: var(--cloud-bg); }
 .via-menu button:disabled { opacity: .5; }
 @media (hover: hover) { .via-menu button:not(:disabled):hover { background: var(--bg-3); } }
 .via-menu-head { padding: 8px 10px 2px; color: var(--ink-3); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+
+/* ===== „Pastell“ – Standard-Design seit 2026-12-14 =====
+   Baut auf „Wolke“ auf (html.shape-cloud ist mit gesetzt) und ergänzt: fast weißer Grund mit sanftem Blau/Violett-Verlauf,
+   weiße Karten mit großen Radien und weichem, leicht violettem Schatten, Akzent Lavendel, kräftige Überschriften,
+   kleine Versalien-Labels mit Sperrung, Icon-Kacheln mit Glanz, aktiver Eintrag in der Leiste hell-violett hinterlegt. */
+html.theme-pastel {
+  --cloud-bg: #f7f7fb; --cloud-in: #ffffff; --cloud-mix: 16%; --cloud-base: #ffffff; --cloud-out-ink: #1e1b3a;
+  --pastel-grad: radial-gradient(1100px 700px at 100% -10%, #ece8ff 0, transparent 60%),
+                 radial-gradient(900px 600px at -10% 110%, #e4edff 0, transparent 60%),
+                 radial-gradient(700px 500px at 60% 120%, #fbeaf6 0, transparent 60%), #f8f8fc;
+  --pastel-name: linear-gradient(90deg, #3b82f6, #8b5cf6 55%, #ec4899);
+  --ink: #12122a; --ink-2: #4a4b63; --ink-3: #8b8ca3;
+  --shadow: 0 24px 60px rgba(46,38,99,.16), 0 2px 8px rgba(46,38,99,.06);
+  --cloud-lift: 0 1px 2px rgba(46,38,99,.04), 0 8px 24px rgba(46,38,99,.07);
+  --cloud-shadow: 0 1px 2px rgba(46,38,99,.05), 0 4px 14px rgba(46,38,99,.07);
+  --radius: 22px;
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-pastel {
+    --cloud-bg: #0f1020; --cloud-in: #1b1c30; --cloud-mix: 34%; --cloud-base: #17182a; --cloud-out-ink: #f2f0ff;
+    --pastel-grad: radial-gradient(1100px 700px at 100% -10%, #2a2260 0, transparent 60%),
+                   radial-gradient(900px 600px at -10% 110%, #142a55 0, transparent 60%),
+                   radial-gradient(700px 500px at 60% 120%, #3a1840 0, transparent 60%), #0d0e1b;
+    --pastel-name: linear-gradient(90deg, #60a5fa, #a78bfa 55%, #f472b6);
+    --ink: #f1f0fa; --ink-2: #b9b8cf; --ink-3: #7f8099;
+    --shadow: 0 24px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.05);
+    --cloud-lift: 0 1px 2px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.05);
+    --cloud-shadow: 0 1px 2px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.04);
+  }
+}
+/* Verlauf liegt einmal unter der ganzen App, die Flächen darüber sind durchsichtig */
+html.theme-pastel body, html.theme-pastel .app { background: var(--pastel-grad); background-attachment: fixed; }
+html.theme-pastel .rail, html.theme-pastel .pane-list, html.theme-pastel .pane-chat, html.theme-pastel .app.side-on .pane-side { background: transparent; }
+html.theme-pastel:not(.has-chat-bg) .chat-view:not(.own-bg) { background: transparent; }
+html.theme-pastel .rail { background: color-mix(in srgb, var(--cloud-in) 55%, transparent); box-shadow: inset -1px 0 0 color-mix(in srgb, var(--ink) 6%, transparent); }
+html.theme-pastel .rail-btn { border-radius: 14px; }
+html.theme-pastel .rail-btn.on { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+/* Typo: große, fette Überschriften, Versalien-Labels mit Sperrung */
+html.theme-pastel .list-head h1 { font-weight: 800; letter-spacing: -.035em; }
+html.theme-pastel .ios-head h2, html.theme-pastel .chat-title { font-weight: 700; letter-spacing: -.01em; }
+html.theme-pastel .ios-caption, html.theme-pastel .via-menu-head { font-size: 11.5px; font-weight: 700; letter-spacing: .12em; color: var(--ink-3); }
+html.theme-pastel .ios-hero h3 { font-weight: 800; letter-spacing: -.02em; }
+/* Suche und Filter */
+html.theme-pastel .search { height: 44px; border-radius: 16px; }
+html.theme-pastel .pill { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
+html.theme-pastel .pill.on { background: var(--accent-soft); color: var(--accent); }
+/* Karten: groß und rund */
+html.theme-pastel .chat-item { border-radius: 20px; }
+html.theme-pastel .ios-card, html.theme-pastel .side-sec { border-radius: 22px; }
+html.theme-pastel .today-card { border-radius: 24px; padding: 18px 20px; }
+html.theme-pastel .menu, html.theme-pastel .att-menu, html.theme-pastel .composer-emoji, html.theme-pastel .via-menu { border-radius: 22px; }
+html.theme-pastel .modal { border-radius: 30px; }
+/* Icon-Kacheln: quadratisch-rund mit leichtem Glanz */
+html.theme-pastel .ios-icon { border-radius: 10px; background-image: linear-gradient(160deg, rgba(255,255,255,.28), rgba(255,255,255,0) 60%); box-shadow: 0 3px 8px rgba(46,38,99,.16); }
+html.theme-pastel .ios-icon.sm { border-radius: 7px; }
+html.theme-pastel .ios-icon.xl { border-radius: 22px; }
+/* Akzentknöpfe: Verlauf blau → Lavendel */
+html.theme-pastel .send-btn, html.theme-pastel .fab, html.theme-pastel .btn.primary {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 55%, #3b82f6), var(--accent)); }
+/* Chat: eigene Blasen zart lavendel, fremde weiß */
+html.theme-pastel .bubble { border-radius: 22px; }
+html.theme-pastel .msg.in .bubble { border-bottom-left-radius: 7px; }
+html.theme-pastel .msg.out .bubble { border-bottom-right-radius: 7px; }
+html.theme-pastel .chat-view > .chat-dock { background: color-mix(in srgb, var(--cloud-bg) 55%, transparent); }
+html.theme-pastel .list-scroll > .list-head, html.theme-pastel .chat-glass-top {
+  --glass: linear-gradient(to bottom, color-mix(in srgb, var(--cloud-bg) 92%, transparent) 0, color-mix(in srgb, var(--cloud-bg) 80%, transparent) calc(var(--safe-t) + 10px), color-mix(in srgb, var(--cloud-bg) 0%, transparent) 100%); }
+/* Heute-Seite wie die Vorlage: Datum als Versalien-Label, große Begrüßung, Name im Farbverlauf */
+html.theme-pastel .today-date { font-size: 12px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 10px; }
+html.theme-pastel .today-head h1 { font-size: clamp(36px, 6vw, 52px); line-height: 1.02; font-weight: 800; letter-spacing: -.045em; margin-bottom: 28px; }
+html.theme-pastel .today-br { display: inline; }
+html.theme-pastel .today-name { background: var(--pastel-name); -webkit-background-clip: text; background-clip: text; color: transparent; }
+html.theme-pastel .today-card h3 { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+html.theme-pastel .today-card h3 .icon { box-sizing: content-box; padding: 7px; border-radius: 10px; color: #fff; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 55%, #3b82f6), var(--accent)); }
+html.theme-pastel .today-grid { gap: 18px; }
