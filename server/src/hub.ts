@@ -105,6 +105,15 @@ export class Hub {
         if (a) this.emit({ type: 'account', account: a });
       },
       chat: (c) => {
+        // Beim (Wieder-)Verbinden liefert z. B. Telegram den Ungelesen-Zähler des Servers. Hat Chorus den Chat schon
+        // gelesen und ist seitdem nichts Neues gekommen, ist der Zähler veraltet (Lesebestätigung kam beim Messenger
+        // nicht an): nicht wieder ungelesen machen, sondern die Bestätigung erneut schicken.
+        const old = store.getChat(chatId(c.remoteId));
+        if (old && !old.unread && (c.unread ?? 0) > 0 && c.lastTs <= old.lastTs) {
+          console.log(`[read] veralteter Ungelesen-Zähler (${old.id}: ${c.unread}), bestätige erneut`);
+          c = { ...c, unread: undefined };
+          setTimeout(() => void this.markRead(old.id).catch(() => {}), 2000);
+        }
         const chat = store.upsertChat({ ...c, accountId, network });
         this.emit({ type: 'chat', chat });
       },
@@ -521,8 +530,10 @@ export class Hub {
     const adapter = this.adapters.get(chat.accountId);
     if (!adapter) return;
     if (!adapter.markReadMany) {
-      const last = this.store.listMessages(chatId, undefined, 1)[0];
-      if (last && !last.fromMe) await adapter.markRead(chat.remoteId, last.remoteId).catch(() => {});
+      // Letzte eingehende Nachricht bestätigen – auch wenn danach eine eigene kam (vorher ging dann gar nichts raus,
+      // und Telegram meldete den Chat beim nächsten Verbinden wieder als ungelesen)
+      const last = this.store.listMessages(chatId, undefined, 30).filter((m) => !m.fromMe && !m.remoteId.startsWith('local-')).at(-1);
+      if (last) await adapter.markRead(chat.remoteId, last.remoteId).catch((e) => console.log(`[read] Lesebestätigung fehlgeschlagen (${chatId}): ${e?.message ?? e}`));
       return;
     }
     // Signal färbt beim Gegenüber nur die Nachricht blau, deren Zeitstempel bestätigt wird. Vorher ging nur die
