@@ -126,7 +126,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const fromSnap = useRef(new Set((snap?.messages ?? []).map(([id]) => id)));
   const [active, setActive] = useState<string | null>(() => decodeURIComponent(location.hash.match(/chat=([^&]+)/)?.[1] ?? '') || null);
   const [filter, setFilterRaw] = useState<Filter>(() => {
-    try { const f = JSON.parse(localStorage.getItem('inbox:filter') ?? ''); if (Array.isArray(f.nets)) return { nets: f.nets, unread: !!f.unread, archived: false }; } catch { /* ignore */ }
+    try { const f = JSON.parse(localStorage.getItem('inbox:filter') ?? ''); if (Array.isArray(f.nets)) return { nets: f.nets.filter((n: string) => n !== 'email'), unread: !!f.unread, archived: false }; } catch { /* ignore */ }
     return { nets: [], unread: false, archived: false };
   });
   const setFilter = useCallback((f: Filter) => { setFilterRaw(f); localStorage.setItem('inbox:filter', JSON.stringify({ nets: f.nets, unread: f.unread })); }, []);
@@ -469,11 +469,9 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   // Gelöschte Chats verschwinden sofort. Gelöscht wird erst nach der Rückgängig-Frist (undo.ts), bei Fehler kommt der Chat zurück.
   const removeChats = useCallback((ids: string[]) => {
     const all = ids.map((id) => chatsRef.current.get(id)).filter(Boolean) as Chat[];
-    const mail = all.length > 0 && all.every((c) => c.network === 'email');
     const n = ids.length;
     setActive((a) => (a && ids.includes(a) ? null : a));
-    const label = mail ? (n > 1 ? T('{0} E-Mail-Unterhaltungen im Papierkorb', n) : T('E-Mails in den Papierkorb verschoben'))
-      : n > 1 ? T('{0} Chats gelöscht', n) : T('Chat gelöscht');
+    const label = n > 1 ? T('{0} Chats gelöscht', n) : T('Chat gelöscht');
     undoable(label, async () => {
       const failed: string[] = []; let err = '';
       await Promise.all(ids.map((id) => api.deleteChat(id).catch((e: any) => { failed.push(id); err = e?.message ?? T('Fehler'); })));

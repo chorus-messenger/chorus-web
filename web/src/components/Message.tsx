@@ -1,7 +1,7 @@
 import { haptic } from '../haptics';
 import { memo, useEffect, useRef, useState } from 'react';
 import { openLightbox } from './Lightbox';
-import { openFile, openMail } from './FileViewer';
+import { openFile } from './FileViewer';
 import { MediaSpin, loaded } from './MediaSpin';
 import { attachmentUrl, thumbUrl, type Attachment, type Message } from '../api';
 import { NETWORKS, adjLang, duration, fileSize, hue, isOnlyEmoji, msgTime } from '../util';
@@ -177,9 +177,8 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
           {hasAudio(m) && <Transcript m={m} onTranscribe={onTranscribe} onSummarize={onSummarize} />}
           {m.poll ? <PollView m={m} /> : <>
             {m.text && (big ? <BigEmoji text={m.text} /> : pair ? <div className="tr-pair"><div className="text">{linkify(m.text)}</div>{trNode}</div> : <div className="text">{linkify(m.text)}</div>)}
-            {m.text && !big && !m.attachments.length && !m.html && <LinkCard text={m.text} />}
+            {m.text && !big && !m.attachments.length && <LinkCard text={m.text} />}
           </>}
-          {m.html && <button className="mail-orig" onClick={() => openMail(m)}><Icon name="file" size={14} />{T('Original-E-Mail ansehen')}</button>}
           {!pair && trNode}
         </>}
         <span className="meta">

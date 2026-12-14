@@ -5,7 +5,7 @@
 <h1 align="center">Chorus</h1>
 
 <p align="center">
-  <b>Signal, WhatsApp, Telegram und E-Mail in einem ruhigen, selbst gehosteten Posteingang.</b><br />
+  <b>Signal, WhatsApp und Telegram in einem ruhigen, selbst gehosteten Posteingang.</b><br />
   Auf deinem eigenen Server · verschlüsselt gespeichert · als App aufs Handy installierbar
 </p>
 
@@ -32,7 +32,6 @@ Chorus läuft als Docker-Container auf deinem eigenen Server (Raspberry Pi, NAS,
 | Signal | ✅ QR-Code, als gekoppeltes Gerät |
 | WhatsApp | ✅ QR-Code oder Kopplungscode, inoffiziell über Baileys |
 | Telegram | ✅ QR-Code oder Telefonnummer |
-| E-Mail | ✅ IMAP/SMTP: Absender als Kontakt, Betreffe als Chats |
 
 ## Was die App kann
 
@@ -169,8 +168,6 @@ docker run --rm -p 8080:8080 -e DEMO=1 ghcr.io/chorus-messenger/chorus:latest
 **Telegram:** Unter [my.telegram.org/apps](https://my.telegram.org/apps) eine App anlegen (Name egal), `api_id` und `api_hash` in Chorus eintragen. Am Computer per QR-Code (Telegram → Einstellungen → Geräte → Desktop-Gerät verbinden), am Handy per Telefonnummer und Code.
 
 **Signal:** „Messenger verbinden“ → Signal → QR-Code mit dem Handy scannen (Signal → Einstellungen → Gekoppelte Geräte → +). Signal überträgt keine alten Nachrichten, du siehst alles ab der Kopplung. Die Signal-Schlüssel liegen nur im Arbeitsspeicher und verschlüsselt im Tresor.
-
-**E-Mail:** Adresse und (App-)Passwort eintragen, IMAP/SMTP-Server werden für gängige Anbieter erkannt. Gmail, iCloud und Yahoo brauchen ein App-Passwort. Newsletter werden standardmäßig ausgeblendet.
 
 **WhatsApp:** „Messenger verbinden“ → WhatsApp → QR-Code scannen (WhatsApp → Einstellungen → Verknüpfte Geräte → Gerät hinzufügen) oder am Handy per Kopplungscode. WhatsApp überträgt beim Koppeln einen Teil der letzten Chats. Wichtig: Inoffizielle Clients verstoßen gegen die WhatsApp-Nutzungsbedingungen, eine Sperre ist möglich. Öffne WhatsApp am Handy mindestens alle 14 Tage.
 

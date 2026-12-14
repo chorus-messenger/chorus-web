@@ -54,10 +54,6 @@ export function WatchSection() {
           <input type="checkbox" checked={s.preview} disabled={busy} onChange={(e) => void save({ preview: e.target.checked }, '')} />
           <span><b>{T('Vorschau in der Chatliste')}</b><small>{T('Aus: Die Liste zeigt nur Namen und Zahl der ungelesenen Nachrichten. Gut, wenn andere auf deine Uhr schauen können.')}</small></span>
         </label>
-        <label className="toggle">
-          <input type="checkbox" checked={s.mail} disabled={busy} onChange={(e) => void save({ mail: e.target.checked }, '')} />
-          <span><b>{T('E-Mails')}</b><small>{T('Postfächer auch auf der Uhr zeigen.')}</small></span>
-        </label>
       </div>
 
       <p className="ios-caption">{T('Schnellantworten')}</p>

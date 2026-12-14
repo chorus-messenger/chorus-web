@@ -36,7 +36,7 @@ export function saveAccent(id: string) { localStorage.setItem(ACCENT_KEY, id); a
 export type BubbleSettings = { mode: 'network' | 'single'; colors: Record<Network, string>; single: string };
 export const BUBBLE_DEFAULTS: BubbleSettings = {
   mode: 'single', single: 'accent',
-  colors: { signal: '#3a76f0', whatsapp: '#1f9e5a', telegram: '#3390ec', email: '#ea580c', demo: '#4f46e5', notes: '#ca8a04' },
+  colors: { signal: '#3a76f0', whatsapp: '#1f9e5a', telegram: '#3390ec', demo: '#4f46e5', notes: '#ca8a04' },
 };
 export const BUBBLE_PALETTE = ['#3a76f0', '#3390ec', '#0891b2', '#1f9e5a', '#0f766e', '#4f46e5', '#7c3aed', '#db2777', '#e11d48', '#ea580c', '#a16207', '#374151'];
 /** Tatsächliche Farbe der Einstellung (für Vorschau) */

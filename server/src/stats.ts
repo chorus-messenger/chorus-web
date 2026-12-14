@@ -66,9 +66,9 @@ export function computeStats(store: Store, year: number | null, tzOffsetMin = 0)
     const day = d.toISOString().slice(0, 10);
     days.set(day, (days.get(day) ?? 0) + 1);
 
-    // Antwortzeiten: nur Einzelchats bei Messengern (E-Mail läuft in anderem Takt)
+    // Antwortzeiten: nur Einzelchats
     if (r.c !== curChat) { curChat = r.c; turnStart = 0; lastTs = 0; }
-    if (chat.kind === 'direct' && chat.network !== 'email') {
+    if (chat.kind === 'direct') {
       const isMine = !!r.me;
       if (!turnStart || isMine !== turnMine) {
         if (turnStart && lastTs) {
@@ -83,8 +83,7 @@ export function computeStats(store: Store, year: number | null, tzOffsetMin = 0)
   st.chats = active.size;
   st.replyMedian = median(mine); st.replyCount = mine.length; st.theirMedian = median(theirs);
   const all = [...people.values()].sort((a, b) => b.sent + b.received - (a.sent + a.received));
-  // E-Mail-Absender nur, wenn du ihnen auch geschrieben hast (sonst landen Newsletter ganz oben)
-  st.top = all.filter((p) => p.kind === 'direct' && (p.sent > 0 || !p.networks.every((n) => n === 'email'))).slice(0, 10);
+  st.top = all.filter((p) => p.kind === 'direct').slice(0, 10);
   st.groups = all.filter((p) => p.kind !== 'direct').slice(0, 5);
   st.networks = [...nets].map(([network, count]) => ({ network, count })).sort((a, b) => b.count - a.count);
   const bd = [...days].sort((a, b) => b[1] - a[1])[0];

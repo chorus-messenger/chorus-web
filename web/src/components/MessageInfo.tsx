@@ -78,11 +78,9 @@ export function MessageInfo({ m, group, network, avatars, onClose }: {
           </>}
           {m.fromMe && rs === null && <p className="muted small">{T('Lädt …')}</p>}
           {err && <p className="muted small">{err}</p>}
-          {m.fromMe && (network === 'email'
-            ? <p className="muted small">{T('E-Mail meldet nicht, ob gelesen wurde.')}</p>
-            : <p className="muted small">{group && network === 'telegram'
-              ? T('Telegram meldet in Gruppen nicht, wer gelesen hat.')
-              : T('Wer Lesebestätigungen abgeschaltet hat, taucht hier nicht als „gelesen“ auf.')}</p>)}
+          {m.fromMe && <p className="muted small">{group && network === 'telegram'
+            ? T('Telegram meldet in Gruppen nicht, wer gelesen hat.')
+            : T('Wer Lesebestätigungen abgeschaltet hat, taucht hier nicht als „gelesen“ auf.')}</p>}
         </div>
       </div>
     </div>
