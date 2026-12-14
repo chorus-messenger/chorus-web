@@ -541,7 +541,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       return;
     }
     if (e.key === 'Escape' && !e.defaultPrevented) {
-      if (document.querySelector('.overlay, .msg-menu, .ai-sheet')) return; // Menü/KI-Leiste schließen sich selbst
+      if (document.querySelector('.overlay, .msg-menu, .ai-sheet, .lightbox, .fileview, .ie, .ve')) return; // Menü/KI-Leiste/Bild-, Datei- und Editor-Ansicht schließen sich selbst (erst zurück zum Chat)
       if (panel) { setPanel(null); return; }
       if (gallery) { setGallery(null); return; }
       if (mine) { setMine(false); return; }
