@@ -441,7 +441,9 @@ export function Composer({ chat, onPickLang, draftId, serverDraft, placeholder, 
         </div>
       ) : (
         <div className={`composer ${text.trim() ? 'compact' : ''}`}>
-          <button className={`icon-btn plus-btn ${attMenu || emoji ? 'on' : ''}`} onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={() => { setEmoji(false); setAttMenu((v) => !v); }} aria-label={T('Anhängen, Emoji, GIF')} title={T('Anhängen, Emoji, GIF')}><Icon name="plus" /></button>
+          <button className={`icon-btn plus-btn ${attMenu ? 'on' : ''}`} onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={() => { setEmoji(false); setAttMenu((v) => !v); }} aria-label={T('Anhängen, Emoji, GIF')} title={T('Anhängen, Emoji, GIF')}><Icon name="plus" /></button>
+          {/* Mit Maus/Trackpad: Emoji direkt neben dem + (am Handy steckt es im +-Menü, die Bildschirmtastatur hat eigene Emojis) */}
+          <button className={`icon-btn emoji-btn ${emoji ? 'on' : ''}`} onPointerDown={keepKeyboard} onMouseDown={keepKeyboard} onClick={() => { setAttMenu(false); setEmoji((v) => !v); }} aria-label={T('Emoji')} title={T('Emoji')}><Icon name="smile" /></button>
           {onAi && <button className={`icon-btn tool ai-compose ${aiOpen ? 'on' : ''}`} onClick={onAi} aria-label={T('KI-Assistent')} title={T('KI: Nachricht schreiben lassen, zusammenfassen, Antworten vorschlagen')}><Icon name="sparkle" /></button>}
           <textarea ref={ta} rows={1} value={text} placeholder={disabled ? T('Nicht verbunden') : placeholder ?? T('Nachricht')} onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); }} onKeyDown={onKey}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onBlur={() => setCaret(null)}

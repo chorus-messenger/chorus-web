@@ -1638,3 +1638,17 @@ button.side-row:hover b, button.side-row:hover span { color: var(--accent); }
 .today-line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.today-line:hover { background: var(--bg-2); }
 .today-hint { margin-top: 24px; }
+/* Emoji-Auswahl: feste Größe (springt nicht je Kategorie), Kategorien ohne Scrollbalken */
+.emoji-picker { grid-template-rows: auto auto auto 1fr; }
+.emoji-tabs { scrollbar-width: none; }
+.emoji-tabs::-webkit-scrollbar { display: none; }
+.composer-emoji .emoji-grid { height: 264px; max-height: none; align-content: start; }
+.emoji-btn { display: none; flex-shrink: 0; }
+.emoji-btn.on { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .emoji-btn { display: inline-grid; }
+  .composer-emoji .emoji-picker { width: 392px; }
+  .composer-emoji .emoji-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; overflow: visible; }
+  .composer-emoji .emoji-tabs button { padding: 4px 0; }
+  .composer-emoji .emoji-grid { grid-template-columns: repeat(9, 1fr); }
+}
