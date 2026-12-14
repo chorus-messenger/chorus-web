@@ -163,7 +163,11 @@ input, textarea { font: inherit; color: inherit; }
 .chat-head-main b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-head-main small { color: var(--ink-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-head .ai-compose { margin-right: -16px; }
-.chat-head .head-act { margin-right: -8px; }
+.chat-head.mail .ai-compose, .chat-head .head-act { margin-right: -8px; }
+@media (max-width: 420px) {
+  .chat-head.mail .chat-head-who .avatar { display: none; }
+  .chat-head.mail .chat-head-who { padding-left: 4px; }
+}
 .menu-wrap { position: relative; }
 .menu { position: absolute; top: 44px; min-width: 200px; background: var(--bg); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; z-index: 10; display: grid; }
 .menu.right { right: 0; }
@@ -1088,6 +1092,7 @@ html.bubbles-net .chat-view[data-net="demo"] { --bubble-out: var(--bubble-demo);
 .fileview-img { margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .fileview-media { margin: auto; max-width: 100%; max-height: 100%; background: #000; }
 .fileview-info audio { width: 100%; margin-top: 8px; }
+.mail-orig { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink-2); font-size: 13px; }
 .fileview-actions { display: flex; gap: 10px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px); border-top: 1px solid var(--line); }
 .fileview-actions .btn { flex: 1; }
 

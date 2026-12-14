@@ -5,7 +5,7 @@
 <h1 align="center">Chorus</h1>
 
 <p align="center">
-  <b>Signal, WhatsApp und Telegram in einem ruhigen, selbst gehosteten Posteingang.</b><br />
+  <b>Signal, WhatsApp, Telegram und E-Mail in einem ruhigen, selbst gehosteten Posteingang.</b><br />
   Auf deinem eigenen Server · verschlüsselt gespeichert · als App aufs Handy installierbar
 </p>
 
@@ -32,6 +32,7 @@ Chorus läuft als Docker-Container auf deinem eigenen Server (Raspberry Pi, NAS,
 | Signal | ✅ QR-Code, als gekoppeltes Gerät |
 | WhatsApp | ✅ QR-Code oder Kopplungscode, inoffiziell über Baileys |
 | Telegram | ✅ QR-Code oder Telefonnummer |
+| E-Mail | ✅ IMAP/SMTP: Absender als Kontakt, Betreffe als Chats (optional, unter Einstellungen → Labor einschalten) |
 
 ## Was die App kann
 
@@ -59,7 +60,7 @@ Chorus läuft als Docker-Container auf deinem eigenen Server (Raspberry Pi, NAS,
 - **In Immich oder Nextcloud speichern** (freiwillig): Fotos und Videos mit einem Tipp nach Immich, Dateien mit Ordnerauswahl nach Nextcloud; beim Anhängen Fotos aus Immich (Neueste, Alben, Smart-Suche) oder Dateien aus Nextcloud wählen
 
 ### KI-Assistent (freiwillig, pro Chat)
-Mit eigenem Schlüssel für **Claude** ([Anthropic](https://console.anthropic.com)) oder **ChatGPT** ([OpenAI](https://platform.openai.com)), oder einem **OpenAI-kompatiblen** Dienst wie Ollama, LM Studio oder OpenRouter, auch lokal ohne Schlüssel. Sprachfunktionen laufen über [ElevenLabs](https://elevenlabs.io).
+Mit eigenem Schlüssel für **Claude** ([Anthropic](https://console.anthropic.com)), **ChatGPT** ([OpenAI](https://platform.openai.com)), **Mistral** ([Mistral AI](https://console.mistral.ai)) oder **OpenRouter** ([openrouter.ai](https://openrouter.ai)), oder einem **OpenAI-kompatiblen** Dienst wie Ollama oder LM Studio, auch lokal ohne Schlüssel. Sprachfunktionen laufen über [ElevenLabs](https://elevenlabs.io).
 - **Zusammenfassen**: worum es geht, was vereinbart ist, was offen ist
 - **Antwortvorschläge** als Chips über dem Eingabefeld, auf Wunsch mit Richtung („freundlich absagen“)
 - **Schreiben lassen**: „sag, dass ich beim Sport bin und mich später melde“ eintippen oder einsprechen, dann als Text oder als Sprachnachricht **in deiner eigenen (geklonten) Stimme** senden; KI-Texte lassen sich mit 🤖 markieren
@@ -168,6 +169,8 @@ docker run --rm -p 8080:8080 -e DEMO=1 ghcr.io/chorus-messenger/chorus:latest
 **Telegram:** Unter [my.telegram.org/apps](https://my.telegram.org/apps) eine App anlegen (Name egal), `api_id` und `api_hash` in Chorus eintragen. Am Computer per QR-Code (Telegram → Einstellungen → Geräte → Desktop-Gerät verbinden), am Handy per Telefonnummer und Code.
 
 **Signal:** „Messenger verbinden“ → Signal → QR-Code mit dem Handy scannen (Signal → Einstellungen → Gekoppelte Geräte → +). Signal überträgt keine alten Nachrichten, du siehst alles ab der Kopplung. Die Signal-Schlüssel liegen nur im Arbeitsspeicher und verschlüsselt im Tresor.
+
+**E-Mail:** Erst unter Einstellungen → Labor „E-Mail“ einschalten. Dann Adresse und (App-)Passwort eintragen, IMAP/SMTP-Server werden für gängige Anbieter erkannt. Gmail, iCloud und Yahoo brauchen ein App-Passwort. Newsletter werden standardmäßig ausgeblendet.
 
 **WhatsApp:** „Messenger verbinden“ → WhatsApp → QR-Code scannen (WhatsApp → Einstellungen → Verknüpfte Geräte → Gerät hinzufügen) oder am Handy per Kopplungscode. WhatsApp überträgt beim Koppeln einen Teil der letzten Chats. Wichtig: Inoffizielle Clients verstoßen gegen die WhatsApp-Nutzungsbedingungen, eine Sperre ist möglich. Öffne WhatsApp am Handy mindestens alle 14 Tage.
 

@@ -15,12 +15,14 @@ export interface WatchDevice { id: string; name: string; hash: string; createdAt
 export interface WatchSettings {
   /** Feste Schnellantworten (auf der Uhr unter den KI-Vorschlägen) */
   replies: string[];
+  /** E-Mail-Postfächer auf der Uhr zeigen */
+  mail: boolean;
   /** Nachrichtentext in der Chatliste der Uhr zeigen (aus = nur Name und Zahl) */
   preview: boolean;
 }
 export const WATCH_DEFAULTS: Record<'de' | 'en', WatchSettings> = {
-  de: { replies: ['Ok', 'Ja', 'Nein', 'Danke!', 'Bin unterwegs, melde mich später.', 'Ruf dich gleich an.'], preview: true },
-  en: { replies: ['Ok', 'Yes', 'No', 'Thanks!', 'On the go, will get back to you later.', 'Will call you shortly.'], preview: true },
+  de: { replies: ['Ok', 'Ja', 'Nein', 'Danke!', 'Bin unterwegs, melde mich später.', 'Ruf dich gleich an.'], mail: false, preview: true },
+  en: { replies: ['Ok', 'Yes', 'No', 'Thanks!', 'On the go, will get back to you later.', 'Will call you shortly.'], mail: false, preview: true },
 };
 
 export function cleanSettings(raw: Partial<WatchSettings> | undefined, lang: 'de' | 'en'): WatchSettings {
@@ -28,7 +30,7 @@ export function cleanSettings(raw: Partial<WatchSettings> | undefined, lang: 'de
   const replies = Array.isArray(raw?.replies)
     ? raw!.replies.map((r) => String(r ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean).slice(0, 12)
     : d.replies;
-  return { replies, preview: typeof raw?.preview === 'boolean' ? raw.preview : d.preview };
+  return { replies, mail: typeof raw?.mail === 'boolean' ? raw.mail : d.mail, preview: typeof raw?.preview === 'boolean' ? raw.preview : d.preview };
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -178,5 +180,5 @@ export function watchChat(c: Chat, preview: boolean): WatchChat {
 
 /** Chatliste der Uhr: nicht archiviert, ohne Postfächer (außer eingeschaltet), Ungelesene zuerst nur über die Sortierung des Servers (angepinnt, neueste) */
 export function watchChats(all: Chat[], s: WatchSettings, limit = 25): WatchChat[] {
-  return all.filter((c) => !c.archived && c.lastTs > 0).slice(0, limit).map((c) => watchChat(c, s.preview));
+  return all.filter((c) => !c.archived && (s.mail || c.network !== 'email') && c.lastTs > 0).slice(0, limit).map((c) => watchChat(c, s.preview));
 }

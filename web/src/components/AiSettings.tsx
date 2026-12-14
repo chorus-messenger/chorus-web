@@ -34,7 +34,16 @@ function KeyField({ has, placeholder, help, onSave, onDelete, busy }: {
 const PROVIDERS: { id: AiSettings['provider']; name: string; sub: string; color: string; letter: string }[] = [
   { id: 'anthropic', name: 'Claude', sub: 'Anthropic', color: '#d97757', letter: 'C' },
   { id: 'openai', name: 'ChatGPT', sub: T('OpenAI oder kompatibel'), color: '#10a37f', letter: 'G' },
+  { id: 'mistral', name: 'Mistral', sub: 'Mistral AI', color: '#fa520f', letter: 'M' },
+  { id: 'openrouter', name: 'OpenRouter', sub: T('Viele Modelle'), color: '#6467f2', letter: 'R' },
 ];
+
+/** OpenAI-kompatible Anbieter: welches Feld, wo man den Schlüssel bekommt */
+const COMPAT = {
+  openai: { key: 'openaiKey', model: 'openaiModel', ph: 'sk-…', url: 'https://platform.openai.com/api-keys', site: 'platform.openai.com', hint: T('anlegen. Ein ChatGPT-Abo reicht dafür nicht, die API wird getrennt nach Nutzung abgerechnet.'), example: 'gpt-5-mini' },
+  mistral: { key: 'mistralKey', model: 'mistralModel', ph: T('Mistral-Schlüssel'), url: 'https://console.mistral.ai/api-keys', site: 'console.mistral.ai', hint: T('anlegen. Abrechnung nach Nutzung, es gibt auch einen kostenlosen Testzugang.'), example: 'mistral-medium-latest' },
+  openrouter: { key: 'openrouterKey', model: 'openrouterModel', ph: 'sk-or-…', url: 'https://openrouter.ai/settings/keys', site: 'openrouter.ai', hint: T('anlegen. Ein Schlüssel für viele Modelle (Claude, GPT, Mistral, Llama …), Guthaben wird vorab aufgeladen.'), example: 'openrouter/auto' },
+} as const;
 
 /** Einstellungen → KI-Assistent */
 export function AiSettingsSection() {
@@ -56,19 +65,23 @@ export function AiSettingsSection() {
   const loadVoices = async () => { try { setVoices(await api.ai.voices()); } catch (e: any) { setVoices([]); setMsg(e.message); } };
   const loadGpt = async () => { try { setGptModels(await api.ai.openaiModels()); } catch (e: any) { setGptModels([]); setMsg(e.message); } };
   useEffect(() => { if (ai?.hasElevenKey && !voices) loadVoices(); }, [ai?.hasElevenKey]);
-  useEffect(() => { if (ai?.provider === 'openai' && (ai.hasOpenaiKey || ai.openaiBase)) loadGpt(); else setGptModels(null); }, [ai?.provider, ai?.hasOpenaiKey, ai?.openaiBase]);
+  const hasCompatKey = ai?.provider === 'openai' ? !!(ai.hasOpenaiKey || ai.openaiBase) : ai?.provider === 'mistral' ? !!ai.hasMistralKey : ai?.provider === 'openrouter' ? !!ai.hasOpenrouterKey : false;
+  useEffect(() => { setGptModels(null); if (hasCompatKey) loadGpt(); }, [ai?.provider, hasCompatKey, ai?.openaiBase]);
   useEffect(() => { api.aiSearchScope().then((r) => setSearchAll(r.all)).catch(() => {}); }, []);
   useEffect(() => { if (ai && base === null) { setBase(ai.openaiBase); setAdv(!!ai.openaiBase); } }, [ai]);
 
   if (!ai) return <p className="muted">{T('Lade …')}</p>;
   const prov = PROVIDERS.find((p) => p.id === ai.provider)!;
-  const modelName = ai.provider === 'openai' ? ai.openaiModel : ai.models.find((m) => m.id === ai.model)?.label.replace(/ \(.*/, '') ?? ai.model;
+  const cp = ai.provider === 'anthropic' ? null : COMPAT[ai.provider];
+  const cpModel = ai.provider === 'mistral' ? ai.mistralModel ?? '' : ai.provider === 'openrouter' ? ai.openrouterModel ?? '' : ai.openaiModel;
+  const cpHasKey = ai.provider === 'mistral' ? !!ai.hasMistralKey : ai.provider === 'openrouter' ? !!ai.hasOpenrouterKey : ai.hasOpenaiKey;
+  const modelName = cp ? cpModel : ai.models.find((m) => m.id === ai.model)?.label.replace(/ \(.*/, '') ?? ai.model;
   const pickVoice = (id: string) => {
     const v = voices?.find((x) => x.id === id);
     save({ voiceId: id, voiceName: v?.name ?? '' }, v ? T('Stimme „{0}“ gewählt.', v.name) : T('Stimme entfernt.'));
   };
   const curVoice = voices?.find((v) => v.id === ai.voiceId);
-  const gptList = gptModels && !gptModels.includes(ai.openaiModel) ? [ai.openaiModel, ...gptModels] : gptModels;
+  const gptList = gptModels && cpModel && !gptModels.includes(cpModel) ? [cpModel, ...gptModels] : gptModels;
 
   return (<>
     <div className="ios-card ai-status">
@@ -101,24 +114,24 @@ export function AiSettingsSection() {
             {ai.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         </label>
-      </>) : (<>
-        <KeyField has={ai.hasOpenaiKey} placeholder={ai.openaiBase ? T('Schlüssel (falls nötig)') : 'sk-…'} busy={busy}
-          help={<>{T('Unter')}{' '}<a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">{T('platform.openai.com')}</a> {T('anlegen. Ein ChatGPT-Abo reicht dafür nicht, die API wird getrennt nach Nutzung abgerechnet.')}</>}
-          onSave={(v) => save({ openaiKey: v }, T('OpenAI-Schlüssel gespeichert.'))} onDelete={() => save({ openaiKey: null }, T('OpenAI-Schlüssel gelöscht.'))} />
-        {(ai.hasOpenaiKey || ai.openaiBase) && (
+      </>) : cp && (<>
+        <KeyField key={ai.provider} has={cpHasKey} placeholder={ai.provider === 'openai' && ai.openaiBase ? T('Schlüssel (falls nötig)') : cp.ph} busy={busy}
+          help={<>{T('Unter')}{' '}<a href={cp.url} target="_blank" rel="noreferrer">{cp.site}</a> {cp.hint}</>}
+          onSave={(v) => save({ [cp.key]: v }, T('{0}-Schlüssel gespeichert.', prov.name))} onDelete={() => save({ [cp.key]: null }, T('{0}-Schlüssel gelöscht.', prov.name))} />
+        {hasCompatKey && (
           <label className="field"><span>{T('Modell')}</span>
             {gptList?.length ? (
-              <select className="input" value={ai.openaiModel} onChange={(e) => save({ openaiModel: e.target.value })}>
+              <select className="input" value={cpModel} onChange={(e) => save({ [cp.model]: e.target.value })}>
                 {gptList.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             ) : (
-              <input className="input" defaultValue={ai.openaiModel} placeholder={gptModels ? T('z. B. gpt-5-mini') : T('Lade Modelle …')}
-                onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== ai.openaiModel && save({ openaiModel: e.target.value.trim() })} />
+              <input key={ai.provider} className="input" defaultValue={cpModel} placeholder={gptModels ? T('z. B. {0}', cp.example) : T('Lade Modelle …')}
+                onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== cpModel && save({ [cp.model]: e.target.value.trim() })} />
             )}
           </label>
         )}
-        <button className="link-btn" style={{ justifySelf: 'start', textAlign: 'left' }} onClick={() => setAdv(!adv)}>{adv ? T('Eigenen Dienst ausblenden') : T('Eigener Dienst (Ollama, LM Studio …)')}</button>
-        {adv && (
+        {ai.provider === 'openai' && <button className="link-btn" style={{ justifySelf: 'start', textAlign: 'left' }} onClick={() => setAdv(!adv)}>{adv ? T('Eigenen Dienst ausblenden') : T('Eigener Dienst (Ollama, LM Studio …)')}</button>}
+        {ai.provider === 'openai' && adv && (
           <div className="stack" style={{ gap: 6 }}>
             <div className="row">
               <input className="input" value={base ?? ''} onChange={(e) => setBase(e.target.value)} placeholder="http://192.168.1.10:11434/v1" inputMode="url" autoCapitalize="off" />

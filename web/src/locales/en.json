@@ -1420,5 +1420,13 @@
  "Diesen Telegram-Namen gibt es nicht (oder es ist eine Gruppe/ein Kanal).": "This Telegram username doesn't exist (or it's a group/channel).",
  "Lavendel": "Lavender",
  "Pastell": "Pastel",
- "Standard: zarter Farbverlauf im Hintergrund, weiße Karten mit großen Radien, kräftige Überschriften – in der ganzen App": "Default: soft colour gradient in the background, white cards with large radii, bold headings – across the whole app"
+ "Standard: zarter Farbverlauf im Hintergrund, weiße Karten mit großen Radien, kräftige Überschriften – in der ganzen App": "Default: soft colour gradient in the background, white cards with large radii, bold headings – across the whole app",
+ "E-Mail-Postfächer (IMAP/SMTP) als Messenger hinzufügen": "Add email inboxes (IMAP/SMTP) like a messenger",
+ "Viele Modelle": "Many models",
+ "anlegen. Abrechnung nach Nutzung, es gibt auch einen kostenlosen Testzugang.": "to create one. Billed by usage, there is also a free trial tier.",
+ "anlegen. Ein Schlüssel für viele Modelle (Claude, GPT, Mistral, Llama …), Guthaben wird vorab aufgeladen.": "to create one. One key for many models (Claude, GPT, Mistral, Llama …), credit is topped up in advance.",
+ "Mistral-Schlüssel": "Mistral key",
+ "{0}-Schlüssel gespeichert.": "{0} key saved.",
+ "{0}-Schlüssel gelöscht.": "{0} key deleted.",
+ "z. B. {0}": "e.g. {0}"
 }

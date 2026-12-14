@@ -1,6 +1,6 @@
 import { trustStore } from './keys';
 import { T, lang } from './i18n';
-export type Network = 'telegram' | 'signal' | 'whatsapp' | 'demo' | 'notes';
+export type Network = 'telegram' | 'signal' | 'whatsapp' | 'email' | 'demo' | 'notes';
 
 export interface AccountStatus {
   state: 'disconnected' | 'connecting' | 'need_input' | 'qr' | 'connected' | 'error';
@@ -33,6 +33,10 @@ export interface Chat {
   /** Unsichtbar lesen (keine Lesebestätigungen) / Sprachnachrichten automatisch als Text */
   quiet?: boolean; autoTranscribe?: boolean;
   info?: { phone?: string; username?: string; about?: string; description?: string; members?: number; fetchedAt?: number } | null;
+}
+export interface EmailConfig {
+  address: string; name?: string; user?: string; imapHost: string; imapPort?: number; smtpHost: string; smtpPort?: number;
+  signature?: string; hideSignatures?: string[]; hideBulk?: boolean; days?: number;
 }
 export interface Autopilot {
   on: boolean; max: number; used: number; note: string; mark: boolean;
@@ -123,7 +127,8 @@ export interface Planned {
 export type MediaKind = 'media' | 'files' | 'voice' | 'links' | 'starred';
 
 export interface AiSettings {
-  provider: 'anthropic' | 'openai'; hasOpenaiKey: boolean; openaiModel: string; openaiBase: string;
+  provider: 'anthropic' | 'openai' | 'mistral' | 'openrouter'; hasOpenaiKey: boolean; openaiModel: string; openaiBase: string;
+  hasMistralKey?: boolean; mistralModel?: string; hasOpenrouterKey?: boolean; openrouterModel?: string;
   model: string; models: { id: string; label: string }[]; hasAnthropicKey: boolean; hasElevenKey: boolean;
   voiceId: string; voiceName: string; quickReplies: boolean; catchUp?: boolean; detectHints?: boolean; features: { text: boolean; transcribe: boolean; voice: boolean };
 }
@@ -136,7 +141,7 @@ export function serverText(m: string): string {
   const i = m.indexOf(': ');
   return i > 0 ? `${T(m.slice(0, i))}: ${m.slice(i + 2)}` : m;
 }
-export interface WatchSettings { replies: string[]; preview: boolean }
+export interface WatchSettings { replies: string[]; mail: boolean; preview: boolean }
 export interface WatchState { settings: WatchSettings; devices: { id: string; name: string; createdAt: number; lastUsed: number }[] }
 export class ApiError extends Error { constructor(public status: number, msg: string, public data: any = null) { super(msg); } }
 
@@ -214,6 +219,8 @@ export const api = {
   accounts: () => req<Account[]>('GET', '/api/accounts'),
   addAccount: (network: Network, label: string, config: Record<string, unknown>) => req<Account>('POST', '/api/accounts', { network, label, config }),
   removeAccount: (id: string) => req('DELETE', `/api/accounts/${id}`),
+  emailConfig: (id: string) => req<EmailConfig>('GET', `/api/accounts/${id}/config`),
+  setEmailConfig: (id: string, cfg: Partial<EmailConfig> & { password?: string }) => req('PATCH', `/api/accounts/${id}/config`, cfg),
   restartAccount: (id: string) => req('POST', `/api/accounts/${id}/restart`),
   input: (id: string, field: string, value: string) => req('POST', `/api/accounts/${id}/input`, { field, value }),
 
@@ -353,7 +360,7 @@ export interface DavPublic { url: string; user: string; hasPass: boolean; enable
 export interface OrganizeSettings {
   nextcloud: boolean; calendar: string; calendarName: string; tasks: string; tasksName: string;
   contacts: string; contactsName: string; contactsAt: number; contactsCount: number;
-  icloud: DavPublic;
+  icloud: DavPublic & { mail: string | null };
   caldav: DavPublic;
   bring: { email: string; hasPass: boolean; list: string; listName: string; enabled: boolean };
 }
@@ -362,6 +369,7 @@ export const organize = {
   set: (patch: Record<string, unknown>) => req<OrganizeSettings>('PUT', '/api/organize', patch),
   calendars: () => req<{ href: string; name: string; events: boolean; tasks: boolean; source: string }[]>('GET', '/api/organize/calendars'),
   setDav: (slot: 'icloud' | 'caldav', b: { url?: string; user: string; pass: string } | { off: true }) => req<OrganizeSettings>('PUT', `/api/organize/dav/${slot}`, b),
+  icloudMail: (on: boolean, address?: string) => req<OrganizeSettings>('PUT', '/api/organize/icloud/mail', { on, address }),
   bringLists: () => req<{ id: string; name: string }[]>('GET', '/api/organize/bring/lists'),
   addressBooks: () => req<{ href: string; name: string; source: string }[]>('GET', '/api/organize/addressbooks'),
   syncContacts: () => req<{ message: string; settings: OrganizeSettings }>('POST', '/api/organize/contacts/sync'),
@@ -378,6 +386,7 @@ export interface StorageSettings {
 export interface ImmichAsset { id: string; video: boolean; name: string; taken: number; duration: string }
 export interface ImmichAlbum { id: string; name: string; count: number; cover: string | null; updated: number }
 export interface NcListing { path: string; folders: string[]; files: { name: string; size: number; mime: string; modified: number }[] }
+export const mailHtmlUrl = (m: Message) => `/api/mailhtml?m=${enc(m.id)}`;
 export const attachmentUrl = (m: Message, i: number, download = false) => `/api/attachment?m=${enc(m.id)}&i=${i}${download ? '&download=1' : ''}`;
 /** Kleine Vorschau (max. 720 px) für die Chat-Ansicht; GIFs und Sticker bleiben im Original (Animation) */
 export const thumbUrl = (m: Message, i: number) => {

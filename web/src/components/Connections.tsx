@@ -3,6 +3,7 @@ import { api, organize, type OrganizeSettings } from '../api';
 import { storageState, useStorage } from '../storageState';
 import { Icon } from './Icon';
 import { T } from '../i18n';
+import { useLab } from '../labs';
 
 export type ConnKind = 'nextcloud' | 'icloud' | 'caldav' | 'immich' | 'bring';
 export const CONN_TITLES: Record<ConnKind, string> = { nextcloud: 'Nextcloud', icloud: 'iCloud', caldav: 'Eigener Server', immich: 'Immich', bring: 'Bring!' };
@@ -42,7 +43,7 @@ export function ConnectionsList({ onOpen }: { onOpen: (k: ConnKind) => void }) {
   return (<>
     <div className="ios-card">
       <Row tile={<Tile color="#0082c9" icon="cloud" />} title="Nextcloud" sub={st?.nextcloud.enabled ? ncUses : T('Dateien, Kalender, Kontakte')} value={<Status on={!!st?.nextcloud.enabled} />} onClick={() => onOpen('nextcloud')} />
-      <Row tile={<Tile color="#3e9bf5" icon="cloud" />} title="iCloud" sub={o?.icloud.enabled ? [T('Kalender'), o.icloud.contacts && T('Kontakte')].filter(Boolean).join(' · ') : T('Kalender, Kontakte')} value={<Status on={!!o?.icloud.enabled} />} onClick={() => onOpen('icloud')} />
+      <Row tile={<Tile color="#3e9bf5" icon="cloud" />} title="iCloud" sub={o?.icloud.enabled ? [o.icloud.mail && T('Mail'), T('Kalender'), o.icloud.contacts && T('Kontakte')].filter(Boolean).join(' · ') : T('Kalender, Kontakte')} value={<Status on={!!o?.icloud.enabled} />} onClick={() => onOpen('icloud')} />
       <Row tile={<Tile color="#8e8e93" icon="server" />} title={T('Eigener Server')} sub={o?.caldav.enabled ? host(o.caldav.url) : T('Kalender und Kontakte (CalDAV/CardDAV)')} value={<Status on={!!o?.caldav.enabled} />} onClick={() => onOpen('caldav')} />
       <Row tile={<Tile color="#4250af" icon="photos" />} title="Immich" sub={T('Fotos und Videos')} value={<Status on={!!st?.immich.enabled} />} onClick={() => onOpen('immich')} />
       <Row tile={<Tile color="#e5484d" icon="check" />} title="Bring!" sub={o?.bring.listName || T('Einkaufsliste')} value={<Status on={!!o?.bring.enabled} />} onClick={() => onOpen('bring')} />
@@ -172,6 +173,8 @@ function CalendarPicks({ o, setO, busy, run }: { o: OrganizeSettings; setO: (s: 
 function IcloudPage() {
   const [o, setO] = useOrganize();
   const [f, setF] = useState({ user: '', pass: '' });
+  const [addr, setAddr] = useState<string | null>(null);
+  const mailOn = useLab('email');
   const { busy, run, note } = useRun();
   if (!o) return <p className="muted">{T('Lade …')}</p>;
   const a = o.icloud;
@@ -181,6 +184,16 @@ function IcloudPage() {
     return T('Verbunden.');
   });
   const off = () => run(async () => { setO(await organize.setDav('icloud', { off: true })); return T('iCloud getrennt.'); });
+  const mail = (on: boolean, address?: string) => run(async () => {
+    if (!on && !window.confirm(T('iCloud-Mail ausschalten? Die Mail-Chats von iCloud verschwinden aus Chorus (in iCloud bleibt alles).'))) return;
+    setO(await organize.icloudMail(on, address)); setAddr(null);
+    return on ? T('iCloud-Mail ist an.') : T('iCloud-Mail ist aus.');
+  });
+  const toggleMail = () => {
+    if (a.mail) return mail(false);
+    if (/@(icloud|me|mac)\.com$/i.test(a.user)) return mail(true);
+    setAddr('');
+  };
   return (<>
     <Login on={a.enabled} busy={busy} who={a.user} onSave={connect} onOff={off}
       ready={!!(f.user || a.user) && (!!f.pass || a.hasPass)}
@@ -193,6 +206,17 @@ function IcloudPage() {
     {a.enabled && (<>
       <p className="ios-caption">{T('Verwenden für')}</p>
       <div className="ios-card pad">
+        {(mailOn || a.mail) && <div className="conn-pick">
+          <span className="ios-icon sm" style={{ background: '#3e9bf5' }}><Icon name="inbox" size={15} /></span>
+          <span className="conn-pick-text"><b>{T('Mail')}</b><small>{a.mail ? T('Als Chats') : T('Aus')}</small></span>
+          <input type="checkbox" className="switch" checked={!!a.mail || addr !== null} disabled={busy} onChange={toggleMail} />
+        </div>}
+        {addr !== null && !a.mail && (
+          <div className="row">
+            <input className="input" type="email" autoComplete="off" autoCapitalize="none" placeholder={T('iCloud-Mail-Adresse (…@icloud.com)')} value={addr} onChange={(e) => setAddr(e.target.value)} />
+            <button className="btn primary" disabled={busy || !/@(icloud|me|mac)\.com$/i.test(addr.trim())} onClick={() => mail(true, addr.trim())}>{T('An')}</button>
+          </div>
+        )}
         <CalendarPicks o={o} setO={setO} busy={busy} run={run} />
         <ContactsPick o={o} setO={setO} busy={busy} run={run} />
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { EmailConfig } from '../api';
 import { clearSnapshot } from '../snapshot';
 import { api, serverText, type Account, type ServerState } from '../api';
 import { deriveKey, keyStore, newSalt } from '../keys';
@@ -354,6 +355,7 @@ function AccountPage({ acc, onBack }: { acc: Account; onBack: () => void }) {
         {acc.status.state !== 'connected' && !fix && <Row tile={<Tile color="#ff9500" icon="key" />} title={T('Anmeldung beheben')} onClick={() => setFix(true)} />}
         <Row tile={<Tile color="#007aff" icon="refresh" />} title={T('Neu verbinden')} chevron={false} onClick={() => api.restartAccount(acc.id)} />
       </div>
+      {acc.network === 'email' && <div className="ios-card pad"><EmailSettings id={acc.id} /></div>}
       {acc.network === 'signal' && <div className="ios-card pad"><SignalChallenge acc={acc} /></div>}
       <div className="ios-card">
         <Row title={T('Messenger trennen')} danger chevron={false}
@@ -395,6 +397,54 @@ function SignalChallenge({ acc }: { acc: Account }) {
   );
 }
 
+/** E-Mail: Signaturen, Newsletter, Zugangsdaten */
+function EmailSettings({ id }: { id: string }) {
+  const [c, setC] = useState<(EmailConfig & { password?: string }) | null>(null);
+  const [others, setOthers] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.emailConfig(id).then((x) => { setC(x); setOthers((x.hideSignatures ?? []).join('\n\n---\n\n')); }).catch((e) => setMsg(e.message)); }, [id]);
+  if (!c) return <small className="muted">{msg || T('Lade …')}</small>;
+  const set = (k: keyof EmailConfig | 'password') => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setC({ ...c, [k]: e.target.value });
+  const save = async () => {
+    setBusy(true); setMsg('');
+    try {
+      await api.setEmailConfig(id, { ...c, imapPort: Number(c.imapPort) || 993, smtpPort: Number(c.smtpPort) || 465, hideSignatures: others.split(/\n\s*---\s*\n/).map((x) => x.trim()).filter(Boolean) });
+      setC({ ...c, password: '' }); setMsg(T('Gespeichert. Das Postfach wird neu verbunden.'));
+    } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="stack">
+      <label className="field"><span>{T('Meine Signatur')}</span>
+        <textarea className="input" rows={4} value={c.signature ?? ''} onChange={set('signature')} placeholder={T('Viele Grüße\nWayne')} />
+      </label>
+      <small className="muted">{T('Wird an jede gesendete Mail angehängt und in den Blasen nicht angezeigt.')}</small>
+      <label className="field"><span>{T('Signaturen anderer ausblenden')}</span>
+        <textarea className="input" rows={5} value={others} onChange={(e) => setOthers(e.target.value)} placeholder={T('Anna Berger\nMusterfirma GmbH\nTel. 0170 …\n---\nnächste Signatur')} />
+      </label>
+      <small className="muted">{T('Signaturen einfach hineinkopieren, mehrere durch eine Zeile mit „---“ trennen. Ab der ersten Zeile einer Signatur wird der Rest der Mail ausgeblendet. Signaturen nach „-- “, „Von meinem iPhone gesendet“ und zitierte Verläufe blendet Chorus ohnehin aus.')}</small>
+      <label className="toggle">
+        <input type="checkbox" checked={c.hideBulk !== false} onChange={(e) => setC({ ...c, hideBulk: e.target.checked })} />
+        <span><b>{T('Newsletter ausblenden')}</b><small>{T('Mails mit Abmelde-Link und automatische Mails erscheinen nicht als Chat (gilt für neue Mails).')}</small></span>
+      </label>
+      <label className="field"><span>{T('Absendername')}</span><input className="input" value={c.name ?? ''} onChange={set('name')} /></label>
+      <label className="field"><span>{T('Neues (App-)Passwort')}</span><input className="input" type="password" autoComplete="off" value={c.password ?? ''} onChange={set('password')} placeholder={T('leer lassen = unverändert')} /></label>
+      <label className="field"><span>{T('Benutzername')}</span><input className="input" value={c.user ?? ''} onChange={set('user')} placeholder={c.address} /></label>
+      <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+        <label className="field grow"><span>{T('IMAP-Server')}</span><input className="input" value={c.imapHost} onChange={set('imapHost')} /></label>
+        <label className="field" style={{ width: 90 }}><span>{T('Port')}</span><input className="input" inputMode="numeric" value={c.imapPort ?? 993} onChange={set('imapPort')} /></label>
+      </div>
+      <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+        <label className="field grow"><span>{T('SMTP-Server')}</span><input className="input" value={c.smtpHost} onChange={set('smtpHost')} /></label>
+        <label className="field" style={{ width: 90 }}><span>{T('Port')}</span><input className="input" inputMode="numeric" value={c.smtpPort ?? 465} onChange={set('smtpPort')} /></label>
+      </div>
+      {msg && <small className="muted">{msg}</small>}
+      <button className="btn primary wide" disabled={busy} onClick={save}>{busy ? T('Speichere …') : T('Speichern')}</button>
+    </div>
+  );
+}
+
+/** GIF-Schlüssel (vorher nur über das Zahnrad im GIF-Fenster erreichbar) */
 function GifPage() {
   const [cfg, setCfg] = useState<GifSettings | null>(null);
   const [msg, setMsg] = useState('');
