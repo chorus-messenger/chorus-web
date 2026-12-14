@@ -1527,3 +1527,34 @@ html.font-scaled .day-float { font-size: calc(12px * var(--font-scale)); }
 .bday-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .results-head-li { list-style: none; }
 .faceid-btn { margin-bottom: 2px; }
+
+/* ===== Große Bildschirme: Bedienung (Hover-Leiste, Mehrfachauswahl, Vorschau in der Liste) ===== */
+.hover-actions { align-items: center; background: var(--bg); border-radius: 999px; padding: 2px 4px !important; box-shadow: 0 1px 6px rgba(0,0,0,.12); }
+.msg.in .hover-actions { left: calc(100% + 6px); }
+.msg.out .hover-actions { right: calc(100% + 6px); }
+.hover-react { font-size: 16px; width: 30px; height: 30px; line-height: 1; transition: transform .12s; }
+.hover-react:hover { transform: scale(1.18); }
+.hover-react.on { background: var(--accent-soft); }
+.msg.selecting { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.msg.selecting .bubble { transition: box-shadow .12s; }
+.msg.sel .bubble { box-shadow: 0 0 0 2px var(--accent); }
+.msel-check { position: absolute; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink-3); display: grid; place-items: center; background: var(--bg); }
+.msel-check.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
+.msg.in .msel-check { right: -30px; }
+.msg.out .msel-check { left: -30px; }
+.msel-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px calc(8px + var(--safe-b, 0px)); background: var(--bg); border-top: 1px solid var(--line); animation: slideUp .2s var(--ease-out); }
+.msel-close { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; white-space: nowrap; }
+.msel-close:hover { background: var(--bg-3); }
+.msel-acts { display: flex; gap: 2px; margin-left: auto; overflow-x: auto; }
+.msel-acts button { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11.5px; font-weight: 600; padding: 6px 10px; border-radius: 10px; min-width: 60px; }
+.msel-acts button:disabled { opacity: .35; }
+.msel-acts button.danger { color: var(--danger); }
+@media (hover: hover) { .msel-acts button:not(:disabled):hover { background: var(--bg-3); } }
+@media (min-width: 861px) { .msel-acts button { flex-direction: row; gap: 6px; font-size: 13px; } }
+.list-peek { position: fixed; z-index: 60; width: 340px; max-height: 360px; overflow: hidden; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; animation: pop-in .16s var(--ease-out) both; transform-origin: 0 20px; }
+.list-peek h4 { margin: 0 0 2px; font-size: 13px; color: var(--ink-3); font-weight: 600; }
+.peek-msg { font-size: 13.5px; line-height: 1.35; padding: 6px 10px; border-radius: 12px; background: var(--bg-2); max-width: 88%; align-self: flex-start; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
+.peek-msg.out { align-self: flex-end; background: var(--accent-soft); }
+.peek-msg b { display: block; font-size: 12px; color: var(--ink-3); }
+.peek-empty { color: var(--ink-3); font-size: 13px; }
+.chat-item.drop-on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }

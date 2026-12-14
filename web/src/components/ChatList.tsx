@@ -14,6 +14,8 @@ import { BirthdayCard, greeting } from './Birthdays';
 import { WhenPicker, whenLabel } from './WhenPicker';
 import { isSnoozed, snoozeChats, unsnoozeChats } from '../snooze';
 import { usePlanned } from '../plannedState';
+import { handoffFiles } from '../handoff';
+import { previewOf } from './Message';
 
 export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine, loading }: {
   onOpenMessage: (m: Message) => void; onMine: () => void; loading?: boolean;
@@ -148,6 +150,20 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
     if (live.current.sel) toggleSel(id); else if (g) setSender(g); else live.current.onOpen(id);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const rowLong = useCallback((id: string) => { if (!live.current.sel) setSel(new Set([id])); }, []);
+  // Dateien auf einen Chat gezogen: Chat öffnen, Dateien liegen dann schon in der Eingabe
+  const rowFiles = useCallback((id: string, files: File[]) => { setPeek(null); handoffFiles(id, files); live.current.onOpen(id); }, []);
+  // Maus über einem Chat (Computer, iPad mit Maus): nach kurzem Verweilen die letzten Nachrichten daneben zeigen
+  const [peek, setPeek] = useState<{ id: string; top: number; left: number } | null>(null);
+  const peekTimer = useRef(0);
+  const rowPeek = useCallback((id: string | null, el?: HTMLElement) => {
+    clearTimeout(peekTimer.current);
+    if (!id || !el || live.current.sel || !matchMedia('(hover: hover) and (min-width: 861px)').matches) { setPeek(null); return; }
+    peekTimer.current = window.setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      setPeek({ id, top: Math.max(8, Math.min(r.top, window.innerHeight - 372)), left: r.right + 10 });
+    }, 650);
+  }, []);
+  useEffect(() => () => clearTimeout(peekTimer.current), []);
 
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -280,8 +296,8 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
           <span><b>{NETWORKS[a.network].name}</b>: {a.status.state === 'qr' || a.status.state === 'need_input' ? T('Anmeldung nicht abgeschlossen') : (a.status.message && serverText(a.status.message)) || T('nicht verbunden')}{T('. Tippen zum Beheben.')}</span>
         </button>
       ))}
-      <ul className="chats" ref={listRef}>
-        {!(sfOn && !q.trim()) && shown.map((c) => <ChatListItem key={c.id} c={c} active={c.id === active || (!!active && !!(c as { groupIds?: string[] }).groupIds?.includes(active))} selecting={!!sel} selected={!!sel?.has(c.id)} onAct={rowAct} onClick={rowClick} onLong={rowLong} />)}
+      <ul className="chats" ref={listRef} onScroll={() => rowPeek(null)}>
+        {!(sfOn && !q.trim()) && shown.map((c) => <ChatListItem key={c.id} c={c} active={c.id === active || (!!active && !!(c as { groupIds?: string[] }).groupIds?.includes(active))} selecting={!!sel} selected={!!sel?.has(c.id)} onAct={rowAct} onClick={rowClick} onLong={rowLong} onPeek={rowPeek} onFiles={rowFiles} />)}
         {(q.trim().length >= 2 || (sfOn && !q.trim())) && (
           <li className="search-results">
             {q.trim().length >= 3 && (
@@ -344,6 +360,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
           catch (e: any) { flash(e?.message ?? T('Fehler')); }
         }} />}
       {toast && <div className="toast">{toast}</div>}
+      {peek && peek.id !== active && byId.get(peek.id) && <Peek chat={byId.get(peek.id)!} top={peek.top} left={peek.left} />}
       {accounts.length > 0 && !sel && <button className="fab mobile-only" onClick={onNew} aria-label={T('Neue Nachricht')}><Icon name="edit" /></button>}
     </section>
   );
@@ -367,9 +384,10 @@ function HitRow({ m, chat, q, onOpen }: { m: Message; chat?: Chat; q?: string; o
   );
 }
 
-const ChatListItem = memo(function ChatListItem({ c, active, selecting, selected, onAct, onClick, onLong }: {
+const ChatListItem = memo(function ChatListItem({ c, active, selecting, selected, onAct, onClick, onLong, onPeek, onFiles }: {
   c: Chat & { linkedNets?: Network[] }; active: boolean; selecting: boolean; selected: boolean;
   onAct: (id: string, what: 'read' | 'unread' | 'archive' | 'unarchive' | 'delete') => Promise<boolean | void>; onClick: (id: string) => void; onLong: (id: string) => void;
+  onPeek: (id: string | null, el?: HTMLElement) => void; onFiles: (id: string, files: File[]) => void;
 }) {
   return (
     <li>
@@ -377,22 +395,29 @@ const ChatListItem = memo(function ChatListItem({ c, active, selecting, selected
         left={{ icon: 'trash', label: T('Löschen'), color: 'var(--danger)', run: () => onAct(c.id, 'delete') }}
         right={{ icon: 'archive', label: c.archived ? T('Zurückholen') : T('Archivieren'), color: 'var(--ink-2)', run: () => onAct(c.id, c.archived ? 'unarchive' : 'archive') }}
         far={{ icon: c.unread ? 'checks' : 'dot', label: c.unread ? T('Gelesen') : T('Ungelesen'), color: 'var(--accent)', run: () => onAct(c.id, c.unread ? 'read' : 'unread') }}>
-        <ChatRow c={c} active={active} selecting={selecting} selected={selected} onClick={() => onClick(c.id)} onLong={() => onLong(c.id)} />
+        <ChatRow c={c} active={active} selecting={selecting} selected={selected} onClick={() => { onPeek(null); onClick(c.id); }} onLong={() => { onPeek(null); onLong(c.id); }}
+          onPeek={(el) => onPeek(el ? c.id : null, el ?? undefined)} onFiles={(f) => onFiles(c.id, f)} />
       </SwipeRow>
     </li>
   );
 });
 
-function ChatRow({ c, active, selecting, selected, onClick, onLong }: {
+function ChatRow({ c, active, selecting, selected, onClick, onLong, onPeek, onFiles }: {
   c: Chat & { linkedNets?: Network[] }; active: boolean; selecting: boolean; selected: boolean; onClick: () => void; onLong: () => void;
+  onPeek?: (el: HTMLElement | null) => void; onFiles?: (files: File[]) => void;
 }) {
+  const [over, setOver] = useState(false);
   const t = useRef<number | null>(null);
   const longFired = useRef(false);
   const start = () => { longFired.current = false; t.current = window.setTimeout(() => { longFired.current = true; haptic(); onLong(); }, 480); };
   const cancel = () => { if (t.current) { clearTimeout(t.current); t.current = null; } };
   useEffect(() => cancel, []);
   return (
-    <button className={`chat-item ${active ? 'on' : ''} ${selected ? 'selected' : ''}`}
+    <button className={`chat-item ${active ? 'on' : ''} ${selected ? 'selected' : ''}${over ? ' drop-on' : ''}`}
+      onMouseEnter={onPeek && !selecting ? (e) => onPeek(e.currentTarget) : undefined} onMouseLeave={onPeek ? () => onPeek(null) : undefined}
+      onDragOver={onFiles ? (e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!over) setOver(true); } : undefined}
+      onDragLeave={() => setOver(false)}
+      onDrop={onFiles ? (e) => { setOver(false); if (!e.dataTransfer.files.length) return; e.preventDefault(); onFiles([...e.dataTransfer.files]); } : undefined}
       onClick={() => { if (longFired.current) { longFired.current = false; return; } onClick(); }}
       onTouchStart={start} onTouchEnd={cancel} onTouchMove={cancel} onContextMenu={(e) => { e.preventDefault(); onLong(); }}>
       {selecting && <span className={`sel-check ${selected ? 'on' : ''}`}>{selected && <Icon name="check" size={14} />}</span>}
@@ -467,4 +492,31 @@ function Preview({ id, text, draft, mine }: { id: string; text: string; draft?: 
   if (typing) return <span className="chat-preview typing-text">{T('schreibt …')}</span>;
   if (draft) return <span className="chat-preview"><span className="draft-label">{T('Entwurf:')}</span> {draft.replace(/\s+/g, ' ')}</span>;
   return <span className="chat-preview">{mine && <span className="list-st"><StatusIcon s={mine} /></span>}{text}</span>;
+}
+
+/** Vorschau beim Überfahren eines Chats: die letzten Nachrichten, ohne den Chat zu öffnen (und ohne ihn als gelesen zu melden) */
+const peekCache = new Map<string, { at: number; ms: Message[] }>();
+function Peek({ chat, top, left }: { chat: Chat; top: number; left: number }) {
+  const [ms, setMs] = useState<Message[] | null>(() => peekCache.get(chat.id)?.ms ?? null);
+  useEffect(() => {
+    const c = peekCache.get(chat.id);
+    if (c && c.at > chat.lastTs && Date.now() - c.at < 120_000) { setMs(c.ms); return; }
+    let off = false;
+    api.messages(chat.id).then((r) => {
+      const last = r.filter((m) => !m.deleted).slice(-6);
+      peekCache.set(chat.id, { at: Date.now(), ms: last });
+      if (peekCache.size > 60) peekCache.delete(peekCache.keys().next().value!);
+      if (!off) setMs(last);
+    }).catch(() => { if (!off) setMs([]); });
+    return () => { off = true; };
+  }, [chat.id, chat.lastTs]);
+  const group = chat.kind !== 'direct';
+  return (
+    <div className="list-peek" style={{ top, left }} aria-hidden>
+      <h4>{chat.title}</h4>
+      {!ms && <div className="skel-chat">{[60, 42, 70].map((w, i) => <i key={i} className={i === 1 ? 'out' : ''} style={{ width: `${w}%` }} />)}</div>}
+      {ms && !ms.length && <div className="peek-empty">{T('Noch keine Nachrichten.')}</div>}
+      {ms?.map((m) => <div key={m.id} className={`peek-msg ${m.fromMe ? 'out' : ''}`}>{group && !m.fromMe && <b>{m.senderName}</b>}{previewOf(m) || ' '}</div>)}
+    </div>
+  );
 }
