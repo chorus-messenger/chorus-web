@@ -1678,3 +1678,76 @@ html.shape-cloud .look-preview .pv.out { background: color-mix(in srgb, var(--pv
 .quote { border-left-color: var(--q, currentColor); background: color-mix(in srgb, var(--q, #7f7f7f) 12%, transparent); }
 .quote b { color: var(--q, inherit); }
 .msg.out .quote b { color: inherit; }
+
+/* ===== „Wolke“ in der ganzen App (2026-12-14) =====
+   Grund überall der helle Wolken-Ton, alles Bedienbare schwebt als weiße Karte mit weichem Schatten darauf:
+   Chatliste, Kopf, Eingabe, Menüs, Einstellungen, Infospalte, Heute-Seite. Keine Trennlinien, Ungelesen in App-Farbe. */
+html.shape-cloud {
+  --bg: var(--cloud-in); --bg-2: var(--cloud-bg); --bg-3: color-mix(in srgb, var(--ink) 6%, var(--cloud-in));
+  --line: color-mix(in srgb, var(--ink) 7%, transparent);
+  --shadow: 0 18px 50px rgba(15,30,60,.16), 0 2px 8px rgba(15,30,60,.06);
+  --unread: var(--accent);
+  --cloud-lift: 0 1px 2px rgba(15,30,60,.06), 0 6px 18px rgba(15,30,60,.07);
+}
+@media (prefers-color-scheme: dark) {
+  html.shape-cloud { --shadow: 0 18px 50px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.05); --cloud-lift: 0 1px 2px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.04); }
+}
+html.shape-cloud body, html.shape-cloud .app { background: var(--cloud-bg); }
+/* Flächen: Grund statt Weiß, keine Trennlinien */
+html.shape-cloud .rail, html.shape-cloud .pane-list, html.shape-cloud .pane-chat, html.shape-cloud .app.side-on .pane-side { background: var(--cloud-bg); border: 0; }
+html.shape-cloud .list-scroll > .list-head, html.shape-cloud .chat-glass-top {
+  --glass: linear-gradient(to bottom, var(--cloud-bg) 0, var(--cloud-bg) var(--safe-t), color-mix(in srgb, var(--cloud-bg) 92%, transparent) calc(var(--safe-t) + 10px), color-mix(in srgb, var(--cloud-bg) 60%, transparent) 100%); }
+html.shape-cloud .chat-view > .chat-dock { background: color-mix(in srgb, var(--cloud-bg) 72%, transparent); }
+html.shape-cloud .composer-wrap { border-top: 0; }
+html.shape-cloud .chat-head { border-bottom: 0; }
+html.shape-cloud .list-scroll > .list-head::after { display: none; }
+/* Linke Leiste */
+html.shape-cloud .rail-btn.on { background: var(--cloud-in); color: var(--accent); box-shadow: var(--cloud-lift); }
+html.shape-cloud .rail-sep { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+/* Chatliste: Zeilen als Karten, die aktive schwebt */
+html.shape-cloud .search { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
+html.shape-cloud .chats { padding: 0 6px; }
+html.shape-cloud .chat-item { border-radius: 18px; transition: background .15s, box-shadow .15s; }
+@media (hover: hover) { html.shape-cloud .chat-item:hover { background: color-mix(in srgb, var(--cloud-in) 60%, transparent); } }
+html.shape-cloud .chat-item.on, html.shape-cloud .chat-item.selected { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
+html.shape-cloud .chat-item .avatar { box-shadow: 0 0 0 2px var(--cloud-in), 0 2px 6px rgba(15,30,60,.10); }
+html.shape-cloud .badge:not(.muted) { box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent); }
+html.shape-cloud .fab { box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 45%, transparent); }
+html.shape-cloud .tip { background: var(--cloud-in); box-shadow: var(--cloud-lift); border: 0; }
+/* Chat: Datum, Zitate-Leisten, Eingabe als schwebende Pille */
+html.shape-cloud .day span, html.shape-cloud .day-float, html.shape-cloud .new-sep span { box-shadow: var(--cloud-lift); }
+html.shape-cloud .pin-bar { border-bottom: 0; }
+html.shape-cloud .catchup-pill, html.shape-cloud .catchup-card { box-shadow: var(--cloud-lift); }
+html.shape-cloud .composer textarea { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
+html.shape-cloud .composer > .icon-btn:not(.send-btn) { background: var(--cloud-in); box-shadow: var(--cloud-lift); color: var(--ink-2); }
+html.shape-cloud .composer > .icon-btn.on { color: var(--accent); }
+html.shape-cloud .send-btn { box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 40%, transparent); }
+html.shape-cloud .quick-chip, html.shape-cloud .side-sugg button { background: var(--cloud-in); border-color: transparent; box-shadow: var(--cloud-lift); }
+html.shape-cloud .msel-bar { background: transparent; border-top: 0; }
+html.shape-cloud .to-bottom { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
+/* Menüs, Blätter, Hinweise: weich und rund */
+html.shape-cloud .menu, html.shape-cloud .att-menu, html.shape-cloud .composer-emoji { border-radius: 20px; }
+html.shape-cloud .msg-menu { border-radius: 22px; }
+html.shape-cloud .modal { border-radius: 28px; }
+html.shape-cloud .modal-bg { background: rgba(15,30,60,.28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+html.shape-cloud .toast { background: var(--cloud-in); color: var(--ink); box-shadow: var(--shadow); border-radius: 999px; }
+html.shape-cloud .btn { border-radius: 999px; }
+html.shape-cloud .btn:not(.primary):not(.ghost) { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
+html.shape-cloud .btn.primary { box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent); }
+/* Einstellungen */
+html.shape-cloud .ios-settings { --ios-bg: var(--cloud-bg); --ios-card: var(--cloud-in); --ios-sep: color-mix(in srgb, var(--ink) 8%, transparent); }
+html.shape-cloud .ios-card { border-radius: 18px; box-shadow: var(--cloud-lift); }
+/* Infospalte: Abschnitte als Karten */
+html.shape-cloud .side-head { border-bottom: 0; }
+html.shape-cloud .side-acts button { background: var(--cloud-in); box-shadow: var(--cloud-lift); }
+html.shape-cloud .side-sec { margin: 0 12px 12px; border: 0; border-radius: 18px; background: var(--cloud-in); box-shadow: var(--cloud-lift); }
+html.shape-cloud .side-note { background: var(--cloud-bg); border-color: transparent; }
+html.shape-cloud .side-tile { border-radius: 10px; }
+/* Heute-Seite und Vorschau */
+html.shape-cloud .today-card { border: 0; border-radius: 22px; box-shadow: var(--cloud-lift); }
+html.shape-cloud .today-chat + .today-chat { border-top-color: transparent; }
+html.shape-cloud .today-row:hover, html.shape-cloud button.today-line:hover { background: var(--cloud-bg); }
+html.shape-cloud .list-peek { border: 0; border-radius: 20px; }
+html.shape-cloud .peek-msg { background: var(--cloud-bg); }
+html.shape-cloud .swipe, html.shape-cloud .swipe-fg { border-radius: 18px; }
+html.shape-cloud .swipe-fg { background: var(--cloud-bg); }
