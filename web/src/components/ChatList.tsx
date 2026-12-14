@@ -486,10 +486,10 @@ function SwipeRow({ children, left, right, far, disabled }: { children: React.Re
   );
 }
 
-/** Vorschauzeile; solange jemand tippt, steht dort „schreibt …“ */
+/** Vorschauzeile; solange jemand tippt, hüpfen dort drei Punkte in einer kleinen Blase */
 function Preview({ id, text, draft, mine }: { id: string; text: string; draft?: string | null; mine?: Chat['lastMine'] }) {
   const typing = useTyping(id);
-  if (typing) return <span className="chat-preview typing-text">{T('schreibt …')}</span>;
+  if (typing) return <span className="chat-preview typing-text" aria-label={T('schreibt …')}><span className="list-typing"><i /><i /><i /></span></span>;
   if (draft) return <span className="chat-preview"><span className="draft-label">{T('Entwurf:')}</span> {draft.replace(/\s+/g, ' ')}</span>;
   return <span className="chat-preview">{mine && <span className="list-st"><StatusIcon s={mine} /></span>}{text}</span>;
 }
