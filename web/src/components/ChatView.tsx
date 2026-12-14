@@ -1,4 +1,3 @@
-import { ViaChip } from './ViaChip';
 import { haptic } from '../haptics';
 import { saveAttachment, TARGET_LABEL, targetsFor, useStorage } from '../storageState';
 import { openSaveAs } from './NextcloudBrowser';
@@ -594,7 +593,6 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
         {sel && <SelectBar chat={chat} msgs={(messages ?? []).filter((x) => sel.has(x.id))} canTranslate={!!ai?.features.text}
           onClose={() => setSel(null)} onInfo={flash} onForward={(ms) => setForward(ms)}
           onQuote={(text) => { setSel(null); setReplyTo(null); setEditing(null); setInject({ text, append: true, n: Date.now() }); }} />}
-        {!sel && chat.kind === 'direct' && <ViaChip chat={chat} linked={linked} sendChat={sendChat} accounts={accounts} onChat={onChat} onInfo={flash} />}
         {!sel && <Composer onEditLast={() => { const m = [...(messages ?? [])].reverse().find((x) => x.fromMe && !x.deleted && x.text && !x.attachments.length && x.status !== 'failed'); if (m) { setEditing(m); setReplyTo(null); } }} onEmpty={setDraftEmpty} chat={sendChat.id === chat.id ? chat : { ...sendChat, translate: chat.translate }} onPickLang={() => setTrSheet(true)} placeholder={multi ? T('Nachricht über {0}', NETWORKS[sendChat.network].name) : undefined} draftId={chat.id} serverDraft={{ text: chat.draft ?? null, ts: chat.draftTs ?? null }} onInfo={flash} onResize={() => { const el = scroller.current; if (el && bottomRef.current) el.scrollTop = el.scrollHeight; }} disabled={!connected} replyTo={replyTo} editing={editing} inject={inject}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
           onSent={() => { setReplyTo(null); setEditing(null); }} onError={flash} />}
