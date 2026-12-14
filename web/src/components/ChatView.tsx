@@ -352,7 +352,6 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   const react = useCallback((m: Message, emoji: string | null) => { haptic(); if (emoji) animoji(m.id, emoji); void api.react(m.id, emoji).catch((e: any) => flash(e.message ?? T('Fehler'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const openMenu = useCallback((mm: Message, p: { x: number; y: number }) => setMenu({ m: mm, ...p }), []);
   const transcribe = useCallback((m: Message) => api.ai.transcribe(m.id).then(() => {}).catch((e: any) => flash(e.message ?? T('Fehler'))), []);
-  const summarizeVoice = useCallback((m: Message) => api.ai.voiceSummary(m.id).then(() => {}).catch((e: any) => flash(e.message ?? T('Fehler'))), []);
   const catchUp = async () => {
     if (!missed || missed.busy) return;
     if (!chat.aiEnabled) {
@@ -555,8 +554,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
               reminder={reminders.get(m.id)} trLang={tr?.langName ? adjLang(tr.langName) : null}
               onAction={openMenu} onReact={react} onJump={jump} onSwipe={swipe} onReactions={showReactions}
               onSelect={select} selecting={!!sel} selected={!!sel && (album ?? [m]).every((x) => sel.has(x.id))}
-              onTranscribe={canTranscribe ? transcribe : undefined}
-              onSummarize={ai?.features.text ? summarizeVoice : undefined} />
+              onTranscribe={canTranscribe ? transcribe : undefined} />
           </Fragment>
         ))}
         {pending.map((o) => <PendingBubble key={o.id} o={o} />)}

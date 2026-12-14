@@ -34,7 +34,7 @@ const SWIPE = 56;
 /** Schnellreaktionen in der Leiste beim Überfahren (Computer, iPad mit Maus) */
 const HOVER_REACT = ['❤️', '👍', '😂'];
 
-export const MessageBubble = memo(function MessageBubble({ m, album, group, showName, senderAvatar, replied, onAction, onReact, onJump, onSwipe, onReactions, onTranscribe, onSummarize, reminder, trLang, selecting, selected, onSelect }: {
+export const MessageBubble = memo(function MessageBubble({ m, album, group, showName, senderAvatar, replied, onAction, onReact, onJump, onSwipe, onReactions, onTranscribe, reminder, trLang, selecting, selected, onSelect }: {
   m: Message; group: boolean; showName: boolean; replied?: Message | null;
   /** Mehrere kurz nacheinander geschickte Foto-Nachrichten desselben Absenders, als eine Blase gezeigt (m = erste) */
   album?: Message[];
@@ -54,7 +54,6 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
   onReactions?: (msgs: Message[]) => void;
   onTranscribe?: (m: Message) => Promise<void>;
   /** Sprachnachricht in einem Satz (transkribiert bei Bedarf vorher) */
-  onSummarize?: (m: Message) => Promise<void>;
   /** Dezenter Hinweis „Termin/Aufgabe/Einkauf“ (lokal erkannt), Tipp öffnet das Erkennen */
   /** Mehrfachauswahl läuft: Klick wählt aus statt zu öffnen */
   selecting?: boolean;
@@ -174,7 +173,7 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
           {m.viewOnce && !m.attachments.length && !m.text && <div className="vo-missing">{T('Foto oder Video zur Einmalansicht. WhatsApp schickt es nur ans Handy, dort kannst du es öffnen.')}</div>}
           {mosaic && <Mosaic tiles={tiles} lead={m} />}
           {m.attachments.map((a, i) => mosaic && isTile(a) ? null : <AttachmentView key={i} m={m} a={a} i={i} />)}
-          {hasAudio(m) && <Transcript m={m} onTranscribe={onTranscribe} onSummarize={onSummarize} />}
+          {hasAudio(m) && <Transcript m={m} onTranscribe={onTranscribe} />}
           {m.poll ? <PollView m={m} /> : <>
             {m.text && (big ? <BigEmoji text={m.text} /> : pair ? <div className="tr-pair"><div className="text">{linkify(m.text)}</div>{trNode}</div> : <div className="text">{linkify(m.text)}</div>)}
             {m.text && !big && !m.attachments.length && !m.html && <LinkCard text={m.text} />}
@@ -219,21 +218,26 @@ export const MessageBubble = memo(function MessageBubble({ m, album, group, show
 
 function hasAudio(m: Message) { return m.attachments.some((a) => a.kind === 'voice' || effKind(a) === 'audio'); }
 
-function Transcript({ m, onTranscribe, onSummarize }: { m: Message; onTranscribe?: (m: Message) => Promise<void>; onSummarize?: (m: Message) => Promise<void> }) {
-  const [busy, setBusy] = useState<'' | 'tr' | 'sum'>('');
-  const go = (k: 'tr' | 'sum', fn: (m: Message) => Promise<void>) => async () => { setBusy(k); await fn(m); setBusy(''); };
-  // Zusammenfassen lohnt erst bei längeren Sprachnachrichten
-  const sumOk = onSummarize && !m.summary && m.status !== 'pending' && (!m.transcript || m.transcript.length > 160);
+// Schon angestoßene automatische Transkripte (pro Sitzung einmal je Nachricht, damit ein Fehler nicht dauernd Credits kostet)
+const autoTried = new Set<string>();
+const AUTO_MAX_AGE = 30 * 24 * 3600_000;
+
+function Transcript({ m, onTranscribe }: { m: Message; onTranscribe?: (m: Message) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); await onTranscribe!(m); setBusy(false); };
+  // Eingehende Sprachnachrichten ohne Text automatisch transkribieren (z. B. ältere, die vor dem Schlüssel oder offline kamen)
+  const auto = !!onTranscribe && !m.transcript && !m.fromMe && !m.deleted && m.status !== 'pending' && Date.now() - m.ts < AUTO_MAX_AGE;
+  useEffect(() => {
+    if (!auto || autoTried.has(m.id)) return;
+    autoTried.add(m.id);
+    void go();
+  }, [auto, m.id]);
   return (<>
-    {m.summary && <div className="voice-summary"><Icon name="sparkle" size={13} /> <span>{m.summary}</span></div>}
     {m.transcript && <div className="transcript"><Icon name="file" size={14} /> {m.transcript}</div>}
-    {((!m.transcript && onTranscribe && m.status !== 'pending') || sumOk) && <div className="transcribe-row">
-      {!m.transcript && onTranscribe && m.status !== 'pending' && <button className="transcribe-btn" disabled={!!busy} onClick={go('tr', onTranscribe)}>
-        {busy === 'tr' ? <><span className="spinner" /> {T('Wird transkribiert …')}</> : <><Icon name="file" size={14} /> {T('Transkribieren')}</>}
-      </button>}
-      {sumOk && <button className="transcribe-btn" disabled={!!busy} onClick={go('sum', onSummarize!)}>
-        {busy === 'sum' ? <><span className="spinner" /> {T('Wird zusammengefasst …')}</> : <><Icon name="sparkle" size={14} /> {T('Zusammenfassen')}</>}
-      </button>}
+    {!m.transcript && onTranscribe && m.status !== 'pending' && <div className="transcribe-row">
+      <button className="transcribe-btn" disabled={busy} onClick={go}>
+        {busy ? <><span className="spinner" /> {T('Wird transkribiert …')}</> : <><Icon name="file" size={14} /> {T('Transkribieren')}</>}
+      </button>
     </div>}
   </>);
 }
