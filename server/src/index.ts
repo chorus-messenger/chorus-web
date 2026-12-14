@@ -703,7 +703,16 @@ app.delete('/api/messages/:id', async (req) => {
   return { ok: true };
 });
 
-app.post('/api/accounts/:id/start-chat', async (req) => H(req).startChat((req.params as any).id, String((req.body as any)?.phone ?? '')));
+// Neuer Einzelchat: { to: Nummer oder @Name } oder { from: Chat-ID } (= dieselbe Person über dieses Konto), linkTo: zusammenführen
+app.post('/api/accounts/:id/start-chat', async (req) => {
+  const h = H(req), b = (req.body ?? {}) as { to?: unknown; phone?: unknown; from?: unknown; linkTo?: unknown };
+  let to = String(b.to ?? b.phone ?? '').slice(0, 64);
+  if (!to && b.from) {
+    to = h.phoneOfChat(String(b.from)) ?? '';
+    if (!to) throw Object.assign(new Error('Die Telefonnummer dieses Kontakts ist nicht bekannt. Schreib über „Neue Nachricht“ an die Nummer.'), { statusCode: 400 });
+  }
+  return h.startChat((req.params as any).id, to, { linkTo: b.linkTo ? String(b.linkTo) : undefined });
+});
 
 // ---------- KI ----------
 function needAi(req: FastifyRequest, chatId: string) {

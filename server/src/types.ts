@@ -274,4 +274,6 @@ export interface Adapter {
   resync?(): Promise<void>;
   /** Neuen Einzelchat über Telefonnummer (internationales Format, nur Ziffern mit +) */
   resolvePhone?(phone: string): Promise<{ remoteId: string; title: string }>;
+  /** Neuer Einzelchat über einen Benutzernamen (Telegram: @name) */
+  resolveUsername?(name: string): Promise<{ remoteId: string; title: string }>;
 }

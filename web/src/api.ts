@@ -317,7 +317,8 @@ export const api = {
   broadcast: (chatIds: string[], text: string) => req<BroadcastJob>('POST', '/api/broadcast', { chatIds, text }),
   broadcastJob: () => req<BroadcastJob | null>('GET', '/api/broadcast'),
   stats: (year: number | 'all') => req<Stats>('GET', `/api/stats?year=${year}&tz=${new Date().getTimezoneOffset()}`),
-  startChat: (accountId: string, phone: string) => req<Chat>('POST', `/api/accounts/${accountId}/start-chat`, { phone }),
+  /** Neuer Einzelchat: to = Nummer oder @Name, oder from = Chat (dieselbe Person über dieses Konto); linkTo = damit zusammenführen und darüber senden */
+  startChat: (accountId: string, body: { to?: string; from?: string; linkTo?: string }) => req<Chat>('POST', `/api/accounts/${accountId}/start-chat`, body),
   search: (q: string, chats?: string[], f: SearchFilter = {}) => req<Message[]>('GET', `/api/search?q=${encodeURIComponent(q)}${chats ? `&chats=${chats.map(enc).join(',')}` : ''}${
     f.net ? `&net=${f.net}` : ''}${f.after ? `&after=${f.after}` : ''}${f.from ? `&from=${f.from}` : ''}${f.kind ? `&kind=${f.kind}` : ''}`),
 
