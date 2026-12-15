@@ -46,6 +46,17 @@
 }
 
 * { box-sizing: border-box; }
+/* iOS 26/27 legt in Home-Bildschirm-Apps einen Weichzeichner („scroll pocket“) über den oberen Rand, der weit in
+   die Kopfleiste reicht. WebKit lässt ihn nur weg, solange ein deckendes, fixiertes, (fast) volle Breite einnehmendes
+   Element die Oberkante berührt. Dieser Streifen ist das Element: einfarbig in der Farbe der Statusleiste,
+   Inhalte laufen darunter durch wie unter einer festen Leiste. Nur iOS (-webkit-touch-callout).
+   z-index unter Player-Leiste (40, selbst deckend), Dialogen, Bildbetrachter und Editor. */
+#status-strip { display: none; }
+@supports (-webkit-touch-callout: none) {
+  #status-strip { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 39;
+    height: max(var(--safe-t), 12px); pointer-events: none; background: var(--bg); }
+  html.shape-cloud #status-strip { background: var(--cloud-bg); }
+}
 html, body, #root { height: 100%; margin: 0; }
 html, body { overflow: hidden; }
 html { background: var(--bg); }
