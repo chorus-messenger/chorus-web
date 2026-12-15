@@ -346,7 +346,6 @@ export const api = {
     dictate: (audio: Blob) => { const fd = new FormData(); fd.append('file', audio, 'auftrag.' + (audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm')); return req<{ text: string }>('POST', '/api/ai/dictate', fd); },
     transcribe: (msgId: string) => req<Message>('POST', `/api/messages/${enc(msgId)}/transcribe`, {}),
     catchUp: (id: string, unread: number) => req<{ text: string }>('POST', `/api/chats/${enc(id)}/ai/catchup`, { unread }),
-    voiceSummary: (msgId: string) => req<Message>('POST', `/api/messages/${enc(msgId)}/ai/voice-summary`, {}),
     extract: (msgId: string) => req<Extracted>('POST', `/api/messages/${enc(msgId)}/ai/extract`, {}),
     translateOne: (msgId: string) => req<{ message: Message; already: boolean }>('POST', `/api/messages/${enc(msgId)}/translate`, {}),
   },

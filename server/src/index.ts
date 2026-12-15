@@ -98,11 +98,11 @@ function ctxOf(p: ProfileEntry): Ctx {
     // Push an jedes Gerät, auf dem Chorus gerade nicht offen und sichtbar ist. Das offene Gerät zeigt selbst einen dezenten Hinweis.
     // Früher reichte ein offenes Gerät (z. B. der Desktop), um die Push-Nachricht an alle Geräte zu unterdrücken.
     hub.subscribe((e) => { if (e.type === 'notify') pushUnlessOpen(ctx, (only, skip) => push.notify(store, e.chat, e.message, skip, only)); });
-    // Sprachnachrichten in Chats mit „automatisch transkribieren“ gleich nach dem Eingang in Text umwandeln
+    // Eingehende Sprachnachrichten in allen Chats gleich nach dem Eingang in Text umwandeln (sobald ein ElevenLabs-Schlüssel da ist)
     hub.subscribe((e) => {
       if (e.type !== 'message' || e.message.fromMe || e.message.transcript || e.message.deleted || Date.now() - e.message.ts > 15 * 60_000) return;
       if (!e.message.attachments.some((a) => a.kind === 'voice' || a.kind === 'audio')) return;
-      if (!store.getChat(e.message.chatId)?.autoTranscribe || !ctx.ai?.publicSettings().features.transcribe) return;
+      if (!ctx.ai?.publicSettings().features.transcribe) return;
       watchTranscribe(ctx, e.message.id);
     });
     await hub.startAll();
@@ -1144,25 +1144,6 @@ app.post('/api/chats/:id/ai/catchup', async (req) => {
   const id = (req.params as any).id;
   needAi(req, id);
   return { text: await A(req).catchUp(id, Number((req.body as any)?.unread ?? 0)) };
-});
-
-/** Sprachnachricht in einem Satz. Wie Transkribieren eine ausdrückliche Aktion pro Nachricht, daher ohne KI-Freigabe des Chats. */
-app.post('/api/messages/:id/ai/voice-summary', async (req) => {
-  const h = H(req), ai = A(req);
-  let msg = h.store.getMessage((req.params as any).id);
-  if (!msg) throw new AiError(404, 'Nachricht nicht gefunden');
-  if (!ai.publicSettings().features.text) throw new AiError(400, 'Zum Zusammenfassen bitte zuerst in den Einstellungen einen KI-Schlüssel eintragen.');
-  if (!msg.transcript) {
-    if (!ai.publicSettings().features.transcribe) throw new AiError(400, 'Zum Zusammenfassen wird die Sprachnachricht erst transkribiert. Dafür bitte einen ElevenLabs-Schlüssel eintragen.');
-    const i = msg.attachments.findIndex((a) => a.kind === 'voice' || a.kind === 'audio' || a.kind === 'video');
-    if (i < 0) throw new AiError(400, 'Diese Nachricht enthält keine Sprachnachricht.');
-    const att = msg.attachments[i];
-    msg = h.setTranscript(msg.id, await ai.transcribe(await h.attachmentData(msg, i), att.mime, att.name)) ?? msg;
-  }
-  const summary = await ai.voiceSummary(msg.transcript ?? '', msg.fromMe ? 'mir' : msg.senderName || 'Kontakt');
-  const upd = h.store.patchMessage(msg.id, { summary });
-  if (upd) h.emit({ type: 'message', message: upd });
-  return upd ?? msg;
 });
 
 /** Termine, Aufgaben, Einkäufe aus einer Nachricht. Ausdrückliche Aktion: nur diese Nachricht geht an die KI,

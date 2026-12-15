@@ -1212,8 +1212,6 @@ input.switch:checked::after { left: 2px; transform: translateX(20px); }
 .catchup-card { width: min(560px, calc(100% - 24px)); align-items: flex-start; gap: 8px; padding: 10px 6px 10px 14px; border-radius: 16px; font-size: 14px; line-height: 1.45; }
 .catchup-card > .icon { flex: none; margin-top: 2px; color: var(--accent); }
 .catchup-card > span { flex: 1; }
-.voice-summary { margin-top: 6px; font-size: 13px; line-height: 1.4; font-weight: 600; display: flex; gap: 4px; }
-.voice-summary .icon { flex: none; margin-top: 2px; }
 .transcribe-row { display: flex; flex-wrap: wrap; gap: 0 12px; }
 .organize-sheet .org-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 12px; border-radius: 14px; background: var(--bg-2); }
 .organize-sheet .org-card > .btn { align-self: flex-start; }
