@@ -313,7 +313,9 @@ function effKind(a: Attachment): Attachment['kind'] {
 export function AttachmentView({ m, a: raw, i }: { m: Message; a: Attachment; i: number }) {
   const a = { ...raw, kind: effKind(raw) };
   const url = attachmentUrl(m, i);
-  const [failed, setFailed] = useState(false);
+  // 0 = Vorschau, 1 = Vorschau kam nicht → Original, 2 = auch das Original lädt nicht → Dateikarte
+  const [fails, setFails] = useState(0);
+  const failed = fails >= 2;
   const pending = m.status === 'pending';
   if (failed) return <FileCard m={m} a={a} i={i} note={T('Vorschau nicht verfügbar')} />;
   if (a.kind === 'image' || a.kind === 'sticker') {
@@ -322,7 +324,7 @@ export function AttachmentView({ m, a: raw, i }: { m: Message; a: Attachment; i:
     return (
       <a className={`att-img ${a.kind}`} href={pending ? undefined : url} style={sized}
         onClick={(e) => { e.preventDefault(); if (!pending) openLightbox({ src: url, name: a.name, download: attachmentUrl(m, i, true), ref: { m, i } }); }}>
-        {!pending && <><img src={/^image\/gif/i.test(a.mime) ? url : thumbUrl(m, i)} alt={a.name} loading="lazy" decoding="async" draggable onDragStart={dragOut(m, i)} onLoad={loaded} onError={() => setFailed(true)} /><MediaSpin /></>}
+        {!pending && <><img src={fails || /^image\/gif/i.test(a.mime) ? url : thumbUrl(m, i)} alt={a.name} loading="lazy" decoding="async" draggable onDragStart={dragOut(m, i)} onLoad={loaded} onError={() => setFails((f) => (f || /^image\/gif/i.test(a.mime) ? 2 : 1))} /><MediaSpin /></>}
       </a>
     );
   }

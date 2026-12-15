@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from '
 import { randomUUID } from 'node:crypto';
 import { seal, open } from './crypto.js';
 import { fixKind } from './kinds.js';
+import { isWebp } from './thumbs.js';
 import type { Account, Chat, Message, Network, AccountStatus, Reaction, Attachment, ContactInfo, Poll } from './types.js';
 
 /** Verschlüsselte Datenbank (SQLCipher) + verschlüsselte Dateiablage */
@@ -673,12 +674,16 @@ export class Store {
     if (!/^[0-9a-f-]{36}$/.test(id)) return null;
     const p = join(this.filesDir, id + '.thumb');
     if (!existsSync(p)) return null;
-    try { return open(this.dek, readFileSync(p)); } catch { return null; }
+    try {
+      const b = open(this.dek, readFileSync(p));
+      // WebP-Vorschauen (Dez. 2026) zeigt Safari nicht zuverlässig: als fehlend behandeln, dann entsteht eine JPEG-Vorschau
+      return isWebp(b) ? null : b;
+    } catch { return null; }
   }
   storeThumb(id: string, data: Buffer) {
     if (!/^[0-9a-f-]{36}$/.test(id)) return;
     const p = join(this.filesDir, id + '.thumb');
-    if (!existsSync(p)) writeFileSync(p, seal(this.dek, data));
+    writeFileSync(p, seal(this.dek, data));
   }
 
   close() { this.db.close(); }

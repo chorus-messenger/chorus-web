@@ -3,7 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** Kleine Vorschaubilder für Fotos und Videos im Chat (max. 720 px breit, WebP; JPEG, falls ffmpeg kein WebP kann).
+/** Kleine Vorschaubilder für Fotos und Videos im Chat (max. 720 px breit, JPEG).
+ *  WebP-Vorschauen (PR #220) zeigte Safari auf Waynes Geräten nicht an („Vorschau nicht verfügbar“), deshalb wieder JPEG.
  *  Ein Handyfoto hat oft 3–5 MB und 12 Megapixel; iOS braucht spürbar Zeit, so ein Bild bei jedem Öffnen
  *  eines Chats zu laden und zu entpacken. Die Vorschau ist ~50 KB groß und sofort da. */
 
@@ -64,20 +65,19 @@ function run(args: string[], input?: Buffer): Promise<Buffer> {
   });
 }
 
-// WebP ist bei gleicher Qualität etwa ein Drittel kleiner als JPEG (Safari kann es seit iOS 14)
-let webpOk = true;
-const OUT = (rot = '') => webpOk
-  ? ['-frames:v', '1', '-vf', `${rot}scale='min(${MAX_W},iw)':-2`, '-c:v', 'libwebp', '-quality', '72', '-compression_level', '4', '-f', 'webp', 'pipe:1']
-  : ['-frames:v', '1', '-vf', `${rot}scale='min(${MAX_W},iw)':-2`, '-q:v', '5', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'];
-/** Erst WebP versuchen; kann ffmpeg das nicht (fehlt libwebp), ab dann JPEG */
+const OUT = (rot = '') => ['-frames:v', '1', '-vf', `${rot}scale='min(${MAX_W},iw)':-2`, '-q:v', '5', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'];
 async function runOut(pre: string[], rot: string, input?: Buffer): Promise<Buffer> {
-  try { return await run([...pre, ...OUT(rot)], input); }
-  catch (e) { if (!webpOk) throw e; webpOk = false; return run([...pre, ...OUT(rot)], input); }
+  return run([...pre, ...OUT(rot)], input);
+}
+
+/** Gespeicherte WebP-Vorschau aus der kurzen WebP-Zeit: wird verworfen und als JPEG neu erzeugt */
+export function isWebp(b: Buffer): boolean {
+  return b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP';
 }
 
 /** MIME-Typ einer Vorschau am Dateianfang erkennen (ältere gespeicherte Vorschauen sind JPEG) */
 export function thumbMime(b: Buffer): string {
-  return b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : 'image/jpeg';
+  return isWebp(b) ? 'image/webp' : 'image/jpeg';
 }
 
 /** Mittlere Farbe einer Vorschau als #rrggbb: Platzhalter, solange das Bild lädt */
