@@ -9,6 +9,9 @@
       if (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) document.querySelector('meta[name=theme-color]').setAttribute('content', '#0f1115');
     </script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <!-- Bewusst "default", nie "black-translucent": damit schaltet iOS 26/27 die Prüfung ab, mit der ein deckender
+         Streifen oben den System-Weichzeichner über der Home-Bildschirm-App verhindert (siehe #status-strip). -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="manifest" href="/manifest.webmanifest?v=4" />
     <link rel="icon" href="/icon.svg?v=4" type="image/svg+xml" />
     <link rel="icon" href="/favicon-32.png?v=4" sizes="32x32" type="image/png" />
@@ -27,6 +30,8 @@
     <title>Chorus</title>
   </head>
   <body>
+    <!-- Deckender Streifen oben: verhindert den iOS-26/27-Weichzeichner über der App (styles.css #status-strip) -->
+    <div id="status-strip" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -15,7 +15,10 @@ applyShape();
 // iOS-Statusleiste: Farbe beim Wechsel Hell/Dunkel nachziehen. Das Meta-Tag wird ersetzt statt geändert,
 // weil iOS eine bloße Änderung in der Web-App oft übersieht. Farbe = Hintergrund der Kopfleiste (--bg).
 const syncThemeColor = () => {
-  const c = getComputedStyle(document.body).backgroundColor;
+  // Auf iOS die Farbe des deckenden Streifens oben (Pastell: body hat nur einen Verlauf, keine Farbe)
+  const strip = document.getElementById('status-strip');
+  const sc = strip && getComputedStyle(strip).display !== 'none' ? getComputedStyle(strip).backgroundColor : '';
+  const c = sc || getComputedStyle(document.body).backgroundColor;
   const old = document.querySelector('meta[name="theme-color"]');
   if (!c || old?.getAttribute('content') === c) return;
   const m = document.createElement('meta');
