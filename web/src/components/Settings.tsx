@@ -120,7 +120,7 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
       setPw((x) => ({ ...x, msg: err?.message || String(err) }));
     }
   };
-  const logout = async () => { clearSnapshot(); window.caches?.delete('chorus-media-v1').catch(() => {}); await keyStore.clear(pid); await api.logout(); onLocked(); };
+  const logout = async () => { clearSnapshot(); window.caches?.delete('chorus-media-v2').catch(() => {}); await keyStore.clear(pid); await api.logout(); onLocked(); };
 
   const pushOn = localStorage.getItem('inbox:push') === '1';
   const bubbleMode = loadAccent().name;

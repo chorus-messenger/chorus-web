@@ -1,6 +1,9 @@
 // Minimaler Service Worker: macht die App installierbar und zeigt Benachrichtigungen an.
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); trimMedia(true); });
+self.addEventListener('activate', (e) => {
+  e.waitUntil(Promise.all([self.clients.claim(), caches.delete('chorus-media-v1').catch(() => {})]));
+  trimMedia(true);
+});
 // Die App-Seite selbst immer frisch vom Server holen: iOS öffnet sonst (z. B. beim Tipp auf eine Benachrichtigung)
 // eine alte, aufgehobene Startseite, deren Skripte es nach einem Update nicht mehr gibt, und zeigt nur Weiß.
 self.addEventListener('fetch', (e) => {
@@ -13,7 +16,8 @@ self.addEventListener('fetch', (e) => {
 // iOS wirft den normalen Browser-Cache weg, wenn es die Homescreen-App im Hintergrund beendet; danach luden
 // alle Bilder beim Öffnen sichtbar neu. Diese Adressen ändern ihren Inhalt nie (neue Version = neue Adresse).
 // Alles ist abgesichert: Klappt am Cache etwas nicht, geht die Anfrage ganz normal an den Server.
-const MEDIA_CACHE = 'chorus-media-v1';
+// v2: Vorschaubilder wieder JPEG statt WebP, alte (WebP-)Einträge verwerfen
+const MEDIA_CACHE = 'chorus-media-v2';
 const MEDIA_MAX = 2500;             // Einträge; Vorschaubilder sind ~50 KB → grob 100 MB
 const MEDIA_MAX_BYTES = 3000000;    // größere Einzeldateien (Originale) nicht aufheben
 function isMedia(req) {
