@@ -198,6 +198,9 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       if (!e.chat.unread && chatsRef.current.get(e.chat.id)?.unread) closeNotifications(e.chat.id);
     }
     else if (e.type === 'message') {
+      // Offener Chat, dessen Verlauf noch gar nicht geladen ist (z. B. Senden über den zweiten Messenger eines zusammengeführten
+      // Kontakts): Nachricht nicht verwerfen, sondern den Verlauf holen, sonst erscheint sie erst nach einem Chatwechsel
+      if (linkedRef.current.includes(e.message.chatId) && !messagesRef.current.has(e.message.chatId)) window.dispatchEvent(new CustomEvent('chorus:resync', { detail: e.message.chatId }));
       setMessages((ms) => {
         const list = ms.get(e.message.chatId);
         if (!list) return ms;
@@ -464,6 +467,17 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     setAccounts(as);
     setChats((cur) => keepChats(cur, cs));
     if (activeRef.current) { const id = activeRef.current; api.messages(id).then((ms) => setMessages((m) => new Map(m).set(id, keepSame(m.get(id), ms)))).catch(() => {}); }
+  }, []);
+
+  // Eigene Nachricht kam nicht über die Live-Verbindung (api.ts own()): diesen Chat direkt vom Server holen
+  useEffect(() => {
+    const h = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (!id) return;
+      api.messages(id).then((ms) => setMessages((m) => new Map(m).set(id, keepSame(m.get(id), ms)))).catch(() => {});
+    };
+    window.addEventListener('chorus:resync', h);
+    return () => window.removeEventListener('chorus:resync', h);
   }, []);
 
   // Gelöschte Chats verschwinden sofort. Gelöscht wird erst nach der Rückgängig-Frist (undo.ts), bei Fehler kommt der Chat zurück.
