@@ -164,6 +164,26 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+/**
+ * Eigene gesendete Nachricht muss über die Live-Verbindung zurückkommen (erst „wird gesendet“, dann „gesendet“).
+ * Hängt der WebSocket still (iPad: Verbindung offen, aber es kommt nichts mehr an), stand die Blase erst nach einem
+ * Chatwechsel da. Deshalb: kam kurz nach dem Senden nichts Eigenes für diesen Chat an, den Chat neu laden und neu verbinden.
+ */
+const ownSeen = new Map<string, number>();
+let kickSocket: (() => void) | null = null;
+function own<T>(chatId: string, p: Promise<T>): Promise<T> {
+  const t0 = Date.now();
+  return p.then((r) => {
+    setTimeout(() => {
+      if ((ownSeen.get(chatId) ?? 0) >= t0) return;
+      console.warn('[ws] eigene Nachricht kam nicht live an: Chat neu laden, neu verbinden');
+      window.dispatchEvent(new CustomEvent('chorus:resync', { detail: chatId }));
+      kickSocket?.();
+    }, 1500);
+    return r;
+  });
+}
+
 export const api = {
   state: () => req<ServerState>('GET', '/api/state'),
   setup: (b: { profileId?: string; name?: string; invite?: string; salt: string; key: string }) => req<{ recoveryCode: string; profileId: string }>('POST', '/api/vault/setup', b),
@@ -256,7 +276,7 @@ export const api = {
   markRead: (id: string) => req('POST', `/api/chats/${enc(id)}/read`),
   messages: (id: string, before?: number) => req<Message[]>('GET', `/api/chats/${enc(id)}/messages${before ? `?before=${before}` : ''}`),
   history: (id: string) => req('POST', `/api/chats/${enc(id)}/history`),
-  send: (id: string, text: string, replyTo?: string | null, translate?: boolean) => req('POST', `/api/chats/${enc(id)}/send`, { text, replyTo, translate }),
+  send: (id: string, text: string, replyTo?: string | null, translate?: boolean) => own(id, req('POST', `/api/chats/${enc(id)}/send`, { text, replyTo, translate })),
   translate: (id: string, on: boolean, out?: boolean, lang?: { lang: string | null; langName?: string | null }) => req<Chat>('PUT', `/api/chats/${enc(id)}/translate`, { on, out, ...(lang ?? {}) }),
   translateGuess: (id: string) => req<{ guess: { lang: string; langName: string } | null }>('GET', `/api/chats/${enc(id)}/translate`),
   planned: () => req<Planned[]>('GET', '/api/planned'),
@@ -272,7 +292,7 @@ export const api = {
   link: (id: string, other: string) => req<Chat[]>('POST', `/api/chats/${enc(id)}/link`, { other }),
   unlink: (id: string) => req('DELETE', `/api/chats/${enc(id)}/link`),
   setVia: (id: string, via: string | null) => req<Chat[]>('PUT', `/api/chats/${enc(id)}/via`, { via }),
-  upload: (id: string, file: Blob, name: string, opts: { caption?: string; width?: number; height?: number; translate?: boolean; replyTo?: string | null; voice?: boolean; duration?: number; video?: { start: number; end: number; crop?: { x: number; y: number; w: number; h: number } }; onProgress?: (p: number) => void } = {}) => {
+  upload: (id: string, file: Blob, name: string, opts: { caption?: string; width?: number; height?: number; translate?: boolean; replyTo?: string | null; voice?: boolean; duration?: number; video?: { start: number; end: number; crop?: { x: number; y: number; w: number; h: number } }; onProgress?: (p: number) => void } = {}) => own(id, (() => {
     const fd = new FormData();
     if (opts.caption) fd.append('caption', opts.caption);
     if (opts.translate) fd.append('translate', '1');
@@ -301,7 +321,7 @@ export const api = {
       };
       x.send(fd);
     });
-  },
+  })()),
   vote: (msgId: string, options: number[]) => req('POST', `/api/messages/${enc(msgId)}/vote`, { options }),
   sendPoll: (chatId: string, poll: { question: string; options: string[]; multi: boolean }) => req<Message>('POST', `/api/chats/${enc(chatId)}/poll`, poll),
   react: (msgId: string, emoji: string | null) => req('POST', `/api/messages/${enc(msgId)}/react`, { emoji }),
@@ -420,6 +440,7 @@ export function connectEvents(onEvent: (e: HubEvent) => void, onStatus: (online:
       try {
         const e = JSON.parse(m.data);
         if (e?.type === 'hb') return;
+        if (e?.type === 'message' && e.message?.fromMe) ownSeen.set(e.message.chatId, Date.now());
         // Server fragt vor dem Auslassen einer Push-Nachricht nach, ob die App wirklich offen ist. Eine eingefrorene App antwortet nicht.
         // Nur bestätigen, wenn man die App wirklich vor sich hat: Ein Browser-Tab gilt auch als „sichtbar“, wenn sein Fenster
         // hinter anderen liegt. Dann ging dort keine Mitteilung raus und die Nachricht kam auf diesem Gerät nirgends an.
@@ -452,6 +473,8 @@ export function connectEvents(onEvent: (e: HubEvent) => void, onStatus: (online:
       open();
     }
   };
+  // Eigene Nachricht kam nicht live an: Verbindung gilt als tot, neu aufbauen (holt beim Öffnen auch Verpasstes nach)
+  kickSocket = () => { if (document.visibilityState === 'visible') { hiddenAt = Date.now() - 10_000; wake(); } };
   // Dem Server sagen, ob die App gerade sichtbar ist: dann kommt keine Push-Benachrichtigung
   // Mit dem eigenen Push-Abo, damit der Server nur diesem Gerät die Push-Nachricht spart und die anderen sie trotzdem bekommen
   let endpoint: string | undefined;
@@ -473,7 +496,7 @@ export function connectEvents(onEvent: (e: HubEvent) => void, onStatus: (online:
   window.addEventListener('online', wake);
   open();
   return () => {
-    closed = true; if (timer) clearTimeout(timer); clearInterval(beat);
+    closed = true; kickSocket = null; if (timer) clearTimeout(timer); clearInterval(beat);
     document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', sendVisibility);
     window.removeEventListener('pageshow', wake); window.removeEventListener('online', wake); ws?.close();
   };
