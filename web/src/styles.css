@@ -54,7 +54,9 @@
 #status-strip { display: none; }
 @supports (-webkit-touch-callout: none) {
   #status-strip { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 39;
-    height: max(var(--safe-t), 12px); pointer-events: none; background: var(--bg); }
+    height: var(--safe-t); pointer-events: none; background: var(--bg); }
+  /* Köpfe beginnen unter dem Streifen, auch wenn iOS die Seite schon unter der Statusleiste anfangen lässt (Abstand 0) */
+  :root { --safe-t: max(env(safe-area-inset-top, 0px), 12px); }
   html.shape-cloud #status-strip { background: var(--cloud-bg); }
 }
 html, body, #root { height: 100%; margin: 0; }
@@ -475,8 +477,8 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 /* Glas-Kopf wie bei Signal: Liste scrollt unter dem stehenden Kopf durch, Suche scrollt mit weg */
 .list-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .pane-list .chats { overflow: visible; flex: none; min-height: auto; }
-/* Oben voll deckend (versteckt die Kante unter der iOS-Statusleiste), nach unten zunehmend glasig */
-.list-scroll > .list-head, .chat-glass-top { --glass: linear-gradient(to bottom, var(--bg) 0, var(--bg) var(--safe-t), color-mix(in srgb, var(--bg) 92%, transparent) calc(var(--safe-t) + 10px), color-mix(in srgb, var(--bg) 55%, transparent) 100%);
+/* Oben voll deckend wie Statusleiste/Streifen, dann über ~35 px weich in Glas übergehend (keine harte Kante) */
+.list-scroll > .list-head, .chat-glass-top { --glass: linear-gradient(to bottom, var(--bg) 0, var(--bg) var(--safe-t), color-mix(in srgb, var(--bg) 94%, transparent) calc(var(--safe-t) + 14px), color-mix(in srgb, var(--bg) 82%, transparent) calc(var(--safe-t) + 34px), color-mix(in srgb, var(--bg) 60%, transparent) 100%);
   background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); }
 .list-scroll > .list-head { position: sticky; top: 0; z-index: 3; }
 .chat-glass-top { position: absolute; top: 0; left: 0; right: 0; z-index: 3; }
@@ -1728,7 +1730,7 @@ html.shape-cloud body, html.shape-cloud .app { background: var(--cloud-bg); }
 /* Flächen: Grund statt Weiß, keine Trennlinien */
 html.shape-cloud .rail, html.shape-cloud .pane-list, html.shape-cloud .pane-chat, html.shape-cloud .app.side-on .pane-side { background: var(--cloud-bg); border: 0; }
 html.shape-cloud .list-scroll > .list-head, html.shape-cloud .chat-glass-top {
-  --glass: linear-gradient(to bottom, var(--cloud-bg) 0, var(--cloud-bg) var(--safe-t), color-mix(in srgb, var(--cloud-bg) 92%, transparent) calc(var(--safe-t) + 10px), color-mix(in srgb, var(--cloud-bg) 60%, transparent) 100%); }
+  --glass: linear-gradient(to bottom, var(--cloud-bg) 0, var(--cloud-bg) var(--safe-t), color-mix(in srgb, var(--cloud-bg) 94%, transparent) calc(var(--safe-t) + 14px), color-mix(in srgb, var(--cloud-bg) 82%, transparent) calc(var(--safe-t) + 34px), color-mix(in srgb, var(--cloud-bg) 62%, transparent) 100%); }
 html.shape-cloud .chat-view > .chat-dock { background: color-mix(in srgb, var(--cloud-bg) 72%, transparent); }
 html.shape-cloud .composer-wrap { border-top: 0; }
 html.shape-cloud .chat-head { border-bottom: 0; }
@@ -1852,7 +1854,7 @@ html.theme-pastel .msg.in .bubble { border-bottom-left-radius: 7px; }
 html.theme-pastel .msg.out .bubble { border-bottom-right-radius: 7px; }
 html.theme-pastel .chat-view > .chat-dock { background: color-mix(in srgb, var(--cloud-bg) 55%, transparent); }
 html.theme-pastel .list-scroll > .list-head, html.theme-pastel .chat-glass-top {
-  --glass: linear-gradient(to bottom, color-mix(in srgb, var(--cloud-bg) 92%, transparent) 0, color-mix(in srgb, var(--cloud-bg) 80%, transparent) calc(var(--safe-t) + 10px), color-mix(in srgb, var(--cloud-bg) 0%, transparent) 100%); }
+  --glass: linear-gradient(to bottom, var(--cloud-bg) 0, var(--cloud-bg) var(--safe-t), color-mix(in srgb, var(--cloud-bg) 88%, transparent) calc(var(--safe-t) + 16px), color-mix(in srgb, var(--cloud-bg) 55%, transparent) calc(var(--safe-t) + 40px), color-mix(in srgb, var(--cloud-bg) 0%, transparent) 100%); }
 /* Heute-Seite wie die Vorlage: Datum als Versalien-Label, große Begrüßung, Name im Farbverlauf */
 html.theme-pastel .today-date { font-size: 12px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 10px; }
 html.theme-pastel .today-head h1 { font-size: clamp(36px, 6vw, 52px); line-height: 1.02; font-weight: 800; letter-spacing: -.045em; margin-bottom: 28px; }
