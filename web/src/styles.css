@@ -58,6 +58,10 @@
   /* Köpfe beginnen unter dem Streifen, auch wenn iOS die Seite schon unter der Statusleiste anfangen lässt (Abstand 0) */
   :root { --safe-t: max(env(safe-area-inset-top, 0px), 12px); }
   html.shape-cloud #status-strip { background: var(--cloud-bg); }
+  /* Weicher Auslauf unter dem Streifen: keine harte Kante über Seitenleiste, Liste und Chat (der Streifen selbst bleibt deckend) */
+  #status-strip::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 18px;
+    background: linear-gradient(to bottom, var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); }
+  html.shape-cloud #status-strip::after { background: linear-gradient(to bottom, var(--cloud-bg), color-mix(in srgb, var(--cloud-bg) 0%, transparent)); }
 }
 html, body, #root { height: 100%; margin: 0; }
 html, body { overflow: hidden; }
@@ -124,7 +128,7 @@ input, textarea { font: inherit; color: inherit; }
 /* ---------- Grundlayout ---------- */
 .app { height: var(--vvh, 100dvh); display: grid; grid-template-columns: 68px minmax(300px, 380px) 1fr; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .pane-list, .pane-chat { min-height: 0; }
-.rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; background: var(--bg-2); border-right: 1px solid var(--line); }
+.rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; padding-top: calc(16px + var(--safe-t)); background: var(--bg-2); border-right: 1px solid var(--line); }
 .rail-spacer { flex: 1; }
 .rail-btn { position: relative; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; color: var(--ink-2); }
 @media (hover: hover) { .rail-btn:hover { background: var(--bg-3); } }
