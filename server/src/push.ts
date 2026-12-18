@@ -6,6 +6,9 @@ import type { Chat, Message } from './types.js';
 import { localize, previewText, uiLang } from './hub.js';
 
 const host = (u: string) => { try { return new URL(u).host; } catch { return '?'; } };
+/** Apple (iPhone, iPad, Safari am Mac) verlangt zu JEDER Push eine sichtbare Mitteilung, sonst wird das Abo gesperrt.
+ *  Dorthin also nie eine reine Aufräum-Push schicken. */
+export const isApple = (endpoint: string) => /(^|\.)push\.apple\.com$/.test(host(endpoint));
 
 /** FNV-1a, 32 Bit, Base 36. Muss mit chatHash() in web/public/sw.js übereinstimmen. */
 export function chatHash(id: string) {
@@ -50,7 +53,10 @@ export class Push {
     const body = JSON.stringify({ ...payload, ...this.unreadState(store) });
     await Promise.all(subs.map(async (s) => {
       if (skip?.has(s.endpoint)) { open++; return; }
-      try { await webpush.sendNotification(s, body, { TTL: 6 * 3600, urgency: 'high', timeout: 15_000 }); ok++; }
+      try {
+        await webpush.sendNotification(s, body, { TTL: 6 * 3600, urgency: 'high', timeout: 15_000 }); ok++;
+        if (typeof payload.chatId === 'string' && payload.tag === payload.chatId) this.markShown(s.endpoint, payload.chatId);
+      }
       catch (e: any) {
         if (e?.statusCode === 404 || e?.statusCode === 410) { gone++; this.remove(store, s.endpoint); } // abgemeldet/abgelaufen
         else { fail++; console.warn('[push] Fehler', host(s.endpoint), e?.statusCode ?? '', e?.body ?? e?.message ?? e); }
@@ -64,6 +70,39 @@ export class Push {
     const cs = store.unreadChats();
     const badge = cs.reduce((n, c) => n + c.unread, 0);
     return cs.length > 200 ? { badge } : { badge, unread: cs.map((c) => chatHash(c.id)).join(',') };
+  }
+
+  // ---------- Mitteilungen auf anderen Geräten wegräumen ----------
+  /** Je Gerät (nicht Apple): Chats, zu denen dort gerade eine Mitteilung stehen kann */
+  private shown = new Map<string, Set<string>>();
+  private readTimers = new Map<string, NodeJS.Timeout>();
+  private markShown(endpoint: string, chatId: string) {
+    if (isApple(endpoint)) return;
+    const s = this.shown.get(endpoint) ?? new Set<string>();
+    s.add(chatId);
+    if (s.size > 300) s.delete(s.values().next().value!);
+    this.shown.set(endpoint, s);
+  }
+  /** Chorus wurde auf diesem Gerät geöffnet und hat dabei alle Mitteilungen geschlossen */
+  shownCleared(endpoint: string) { this.shown.delete(endpoint); }
+  /**
+   * Chat wurde gelesen (in Chorus auf irgendeinem Gerät oder im Messenger selbst): Geräte, auf denen dazu noch eine
+   * Mitteilung steht, bekommen eine stille Aufräum-Push (type 'sync'); der Service Worker schließt dann die Mitteilung.
+   * Nur Chrome/Edge/Firefox. Apple-Geräte räumen beim nächsten Öffnen oder bei der nächsten Push auf (stille Push verboten).
+   */
+  chatRead(store: Store, chatId: string) {
+    const eps = [...this.shown].filter(([, s]) => s.has(chatId)).map(([ep]) => ep);
+    if (!eps.length) return;
+    for (const ep of eps) this.shown.get(ep)!.delete(chatId);
+    // Kurz sammeln: oft werden mehrere Chats hintereinander gelesen (zusammengeführte Kontakte)
+    for (const ep of eps) {
+      if (this.readTimers.has(ep)) continue;
+      this.readTimers.set(ep, setTimeout(() => {
+        this.readTimers.delete(ep);
+        console.log('[push] Aufräumen: gelesener Chat, Mitteilung auf', host(ep), 'schließen');
+        void this.send(store, { type: 'sync' }, ep);
+      }, 2000));
+    }
   }
 
   /** Schon benachrichtigte Nachrichten: dieselbe Nachricht meldet sich nie zweimal (z. B. doppelt zugestellt) */

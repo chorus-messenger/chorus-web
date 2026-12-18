@@ -34,7 +34,9 @@ const TTLS: [number, string][] = [[0, T('Nie')], [3600, T('1 Std.')], [86400, T(
 
 /** „Englisch“ → „Englischen“ (aus dem Englischen) */
 
-export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove, solo, side }: {
+export function ChatView({ chat, account, messages: allMessages, onBack, loadOlder, onPatchChat, onChat, linked = [chat], accounts = [], focus, planned = [], onGallery, onOpenMessage, onRemove, solo, side, unreadAtOpen: unreadProp }: {
+  /** Ungelesene beim Antippen. Die App setzt den Zähler schon vor dem Öffnen auf 0 (iOS-Standbild), deshalb kommt die Zahl von dort. */
+  unreadAtOpen?: number;
   /** Große Bildschirme: Kontextspalte rechts ein-/ausblenden */
   side?: { on: boolean; toggle: () => void };
   /** Chat läuft in einem eigenen Fenster (Zurück schließt das Fenster) */
@@ -58,7 +60,8 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   const startRef = useRef<string | null>(null);
   const fullRef = useRef(false);
   const [winTick, setWinTick] = useState(0);
-  const firstWindow = useRef(Math.max(WINDOW, linked.reduce((k, c) => k + (c.unread || 0), 0) + 30));
+  const openUnread = useRef(unreadProp ?? linked.reduce((k, c) => k + (c.unread || 0), 0));
+  const firstWindow = useRef(Math.max(WINDOW, openUnread.current + 30));
   const shown = useMemo(() => {
     if (!messages) return messages;
     let i = startRef.current ? messages.findIndex((m) => m.id === startRef.current) : -1;
@@ -196,18 +199,25 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   const [organizeFor, setOrganizeFor] = useState<Message | null>(null);
   // „Was hab ich verpasst?“: Zahl der Ungelesenen beim Öffnen merken (danach gilt der Chat als gelesen)
   const [missed, setMissed] = useState<{ n: number; text?: string; busy?: boolean } | null>(() => {
-    const n = linked.reduce((k, c) => k + (c.unread || 0), 0);
+    const n = openUnread.current;
     return n >= CATCHUP_MIN ? { n } : null;
   });
   // Beim Öffnen mit Ungelesenen: an die erste neue Nachricht springen (Trennlinie „Neue Nachrichten“) statt ganz nach unten
-  const unreadAtOpen = useRef(linked.reduce((k, c) => k + (c.unread || 0), 0));
+  const unreadAtOpen = openUnread;
   const firstNew = useRef<string | null | undefined>(undefined);
-  if (firstNew.current === undefined && messages?.length) {
+  // Erst rechnen, wenn der Verlauf aktuell ist: Ein aufgehobener Stand (App war eingefroren) kennt die neuesten Nachrichten
+  // noch nicht, die Linie landete dann zu weit oben. Spätestens nach 3 s mit dem, was da ist.
+  const lastTsAtOpen = useRef(Math.max(0, ...linked.map((c) => c.lastTs || 0)));
+  const [waitOver, setWaitOver] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setWaitOver(true), 3000); return () => clearTimeout(t); }, []);
+  const fresh = !!messages?.length && (waitOver || messages[messages.length - 1].ts >= lastTsAtOpen.current - 1000);
+  if (firstNew.current === undefined && fresh) {
     const n = focus ? 0 : unreadAtOpen.current;
     const ins = n > 0 ? messages.filter((m) => !m.fromMe) : [];
     firstNew.current = ins.length ? ins[Math.max(0, ins.length - n)].id : null;
   }
   const newSep = useRef<HTMLDivElement>(null);
+  const jumpedNew = useRef(false);
   const anchorNew = useRef(false); // bis zur ersten Berührung an der Trennlinie halten (Bilder darüber laden nach)
   const toNewSep = () => {
     const el = scroller.current, sep = newSep.current;
@@ -298,7 +308,8 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
     const first = shown[0]?.id ?? null;
     if (prevLen.current && shown.length > prevLen.current && (first !== prevFirst.current || shown.at(-1)?.id === prevLast.current)) {
       el.scrollTop = el.scrollHeight - prevHeight.current + el.scrollTop; // älteres oben eingefügt (bei verknüpften Chats auch mittendrin)
-    } else if (prevLen.current === 0 && firstNew.current && toNewSep()) {
+    } else if (!jumpedNew.current && firstNew.current && !userScroll.current && toNewSep()) {
+      jumpedNew.current = true;
       anchorNew.current = true;
     } else if (prevLen.current === 0 || atBottom || (shown.at(-1)?.fromMe && shown.at(-1)?.id !== prevLast.current)) {
       // Nur bei einer wirklich neuen eigenen Nachricht nach unten springen, nicht bei jeder Aktualisierung
@@ -311,7 +322,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
     prevLen.current = shown.length;
     prevFirst.current = first;
     prevHeight.current = el.scrollHeight;
-  }, [shown]);
+  }, [shown, waitOver]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bilder/Vorschauen laden nach: unten bleiben, statt dass der Chat ruckelnd nach oben rutscht
   const inner = useRef<HTMLDivElement>(null);

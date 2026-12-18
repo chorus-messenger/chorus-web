@@ -95,9 +95,10 @@ function ctxOf(p: ProfileEntry): Ctx {
     const syncContacts = () => { const o = new Organize(store); if (o.settings.contacts && Date.now() - o.settings.contactsAt > 5.5 * 3600_000) o.syncContacts().catch((e) => console.warn('[kontakte]', e?.message ?? e)); };
     ctx.contactsTimer = setInterval(syncContacts, 3600_000);
     setTimeout(syncContacts, 30_000);
-    // Push an jedes Gerät, auf dem Chorus gerade nicht offen und sichtbar ist. Das offene Gerät zeigt selbst einen dezenten Hinweis.
-    // Früher reichte ein offenes Gerät (z. B. der Desktop), um die Push-Nachricht an alle Geräte zu unterdrücken.
+    // Push nur, wenn Chorus gerade auf keinem Gerät benutzt wird (siehe pushUnlessOpen). Das benutzte Gerät zeigt selbst einen Hinweis.
     hub.subscribe((e) => { if (e.type === 'notify') pushUnlessOpen(ctx, (only, skip) => push.notify(store, e.chat, e.message, skip, only)); });
+    // Chat gelesen (in Chorus auf einem Gerät oder im Messenger selbst): Mitteilungen auf den anderen Geräten wegräumen, wo erlaubt
+    hub.subscribe((e) => { if (e.type === 'chat' && !e.chat.unread) push.chatRead(store, e.chat.id); });
     // Eingehende Sprachnachrichten in allen Chats gleich nach dem Eingang in Text umwandeln (sobald ein ElevenLabs-Schlüssel da ist)
     hub.subscribe((e) => {
       if (e.type !== 'message' || e.message.fromMe || e.message.transcript || e.message.deleted || Date.now() - e.message.ts > 15 * 60_000) return;
@@ -1569,36 +1570,36 @@ const visibleSince = new WeakMap<object, number>();
 /** Push-Abo (Endpoint) des Geräts hinter einer Verbindung, damit nur dieses Gerät keine Push-Nachricht bekommt. */
 const socketEndpoint = new WeakMap<object, string>();
 const VISIBLE_FRESH_MS = 45_000;
-function visibleEndpoints(c: Ctx, only?: object) {
-  const now = Date.now(), out = new Set<string>();
-  for (const ws of c.sockets) {
-    if (only && ws !== only) continue;
-    const t = visibleSince.get(ws), ep = socketEndpoint.get(ws);
-    if (ws.readyState === 1 && t && now - t < VISIBLE_FRESH_MS && ep) out.add(ep);
-  }
-  return out;
-}
 /** Wartende Rückfragen „bist du wirklich sichtbar?“ (Nummer → Antworten) */
-const visChecks = new Map<number, (ws: object) => void>();
+const visChecks = new Map<number, (ws: object, active: boolean) => void>();
 let visCheckNo = 0;
 /**
- * Geräte, auf denen Chorus jetzt WIRKLICH offen ist. Die „sichtbar“-Meldung allein reicht nicht: iOS friert die App
- * beim Wegwischen ein, bevor sie „unsichtbar“ melden kann, und bis zu 45 s lang gingen dann Push-Nachrichten verloren.
- * Deshalb fragt der Server nach; nur wer binnen 1,5 s mit „sichtbar“ antwortet, bekommt keine Push. Eingefroren = keine Antwort = Push.
+ * Push nur, wenn Chorus gerade nirgends benutzt wird.
+ * - Wird Chorus auf einem Gerät gerade benutzt (vorne, mit Fokus, in den letzten 2 Minuten berührt/getippt),
+ *   bekommt KEIN Gerät eine Push: Die Nachricht ist dort ja schon zu sehen (Hinweis in der App). Waynes Wunsch 2026-12-18.
+ * - Ist Chorus nur offen, aber unbenutzt (z. B. Desktop-Fenster vorne, niemand davor), bekommt nur dieses Gerät nichts.
+ * - Die „sichtbar“-Meldung allein reicht nicht: iOS friert die App beim Wegwischen ein, bevor sie „unsichtbar“ melden kann.
+ *   Deshalb fragt der Server nach; eine eingefrorene App antwortet nicht und zählt als geschlossen.
  */
 function pushUnlessOpen(c: Ctx, send: (only?: Set<string>, skip?: Set<string>) => unknown) {
-  const cand = [...c.sockets].filter((ws) => visibleEndpoints(c, ws).size);
-  const eps = new Set(cand.map((ws) => socketEndpoint.get(ws)!));
-  void send(undefined, eps); // alle anderen Geräte sofort
-  if (!eps.size) return;
-  const n = ++visCheckNo, ok = new Set<string>();
-  visChecks.set(n, (ws) => { const ep = socketEndpoint.get(ws); if (ep && cand.includes(ws as any)) ok.add(ep); });
+  const now = Date.now();
+  const cand = [...c.sockets].filter((ws) => { const t = visibleSince.get(ws); return ws.readyState === 1 && !!t && now - t < VISIBLE_FRESH_MS; });
+  if (!cand.length) { void send(); return; }
+  const n = ++visCheckNo, idle = new Set<string>();
+  let done = false;
+  const finish = (inUse: boolean) => {
+    if (done) return;
+    done = true; visChecks.delete(n); clearTimeout(timer);
+    if (inUse) { console.log('[push] keine Push: Chorus wird gerade auf einem Gerät benutzt'); return; }
+    void send(undefined, idle.size ? idle : undefined);
+  };
+  visChecks.set(n, (ws, active) => {
+    if (!cand.includes(ws as any)) return;
+    if (active) { finish(true); return; }
+    const ep = socketEndpoint.get(ws); if (ep) idle.add(ep);
+  });
   for (const ws of cand) { try { ws.send(JSON.stringify({ type: 'visCheck', n })); } catch { /* egal */ } }
-  setTimeout(() => {
-    visChecks.delete(n);
-    const rest = new Set([...eps].filter((ep) => !ok.has(ep)));
-    if (rest.size) { console.log(`[push] ${rest.size} Gerät(e) meldeten „sichtbar“, antworteten aber nicht (eingefroren): Push nachgeschickt`); void send(rest); }
-  }, 1500);
+  const timer = setTimeout(() => finish(false), 1500);
 }
 function broadcast(c: Ctx, e: unknown) {
   const s = JSON.stringify(e);
@@ -1617,10 +1618,12 @@ app.register(async (f) => {
         if (m?.type === 'visibility') {
           if (typeof m.endpoint === 'string' && m.endpoint.length < 2000) socketEndpoint.set(socket, m.endpoint);
           if (m.visible) visibleSince.set(socket, Date.now()); else visibleSince.delete(socket);
+          // Die offene App räumt alle Mitteilungen dieses Geräts weg: nichts mehr nachträglich zu schließen
+          if (m.visible && m.focus && typeof m.endpoint === 'string') push.shownCleared(m.endpoint);
           // Lebenszeichen zurück: Die App merkt so, wenn die Verbindung still tot ist (iOS, Netzwechsel), und verbindet neu
           if (socket.readyState === 1) socket.send('{"type":"hb"}');
         }
-        if (m?.type === 'visAck' && typeof m.n === 'number') visChecks.get(m.n)?.(socket);
+        if (m?.type === 'visAck' && typeof m.n === 'number') visChecks.get(m.n)?.(socket, m.active !== false);
       } catch { /* ignorieren */ }
     });
     // Tote Verbindungen (Handy eingefroren, Netz weg) erkennen und schließen: wer auf zwei Pings nicht antwortet, fliegt raus

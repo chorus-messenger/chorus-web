@@ -45,7 +45,9 @@ async function currentWaVersion(log: (m: string) => void): Promise<WAVersion | u
 export class WhatsAppAdapter implements Adapter {
   readonly network = 'whatsapp' as const;
   private sock: WASocket | null = null;
-  private auth: { creds: AuthenticationState['creds']; keys: Record<string, Record<string, unknown>> };
+  /** msgKeys: echte Adressen (remoteJid/participant, oft LID) der letzten eingehenden Nachrichten. Überlebt Neustarts,
+   *  damit Lesebestätigungen nach einem Update nicht an eine geratene Adresse (Telefonnummer statt LID) gehen. */
+  private auth: { creds: AuthenticationState['creds']; keys: Record<string, Record<string, unknown>>; msgKeys?: Record<string, [string, string?]> };
   private saveTimer: NodeJS.Timeout | null = null;
   private stopped = false;
   private names = new Map<string, string>();
@@ -304,6 +306,7 @@ export class WhatsAppAdapter implements Adapter {
     const content = normalizeMessageContent(m.message);
     if (!content) return;
     this.keys.set(key.id, key);
+    if (!key.fromMe && !historic) this.rememberKey(key);
 
     // Löschen / Bearbeiten
     const proto_ = content.protocolMessage;
@@ -517,9 +520,18 @@ export class WhatsAppAdapter implements Adapter {
   private get s() { if (!this.sock) throw new Error('WhatsApp ist nicht verbunden'); return this.sock; }
 
   /** Rekonstruiert den WhatsApp-Key einer Nachricht (für Antworten, Reaktionen, Löschen) */
+  private rememberKey(key: WAMessageKey) {
+    const mk = (this.auth.msgKeys ??= {});
+    mk[key.id!] = key.participant ? [key.remoteJid!, key.participant] : [key.remoteJid!];
+    const ids = Object.keys(mk);
+    if (ids.length > 600) for (const x of ids.slice(0, ids.length - 500)) delete mk[x];
+    this.scheduleSave();
+  }
   private keyFor(chat: string, id: string): WAMessageKey {
     const k = this.keys.get(id);
     if (k) return k;
+    const saved = this.auth.msgKeys?.[id];
+    if (saved) return { remoteJid: saved[0], id, fromMe: false, ...(saved[1] ? { participant: saved[1] } : {}) };
     const m: Message | null = this.ev.getMessage(chat, id);
     return { remoteJid: chat, id, fromMe: m?.fromMe ?? false, participant: isJidGroup(chat) && m && !m.fromMe ? m.senderId : undefined };
   }
@@ -583,6 +595,14 @@ export class WhatsAppAdapter implements Adapter {
 
   async markRead(chat: string, id: string) {
     await this.s.readMessages([this.keyFor(chat, id)]);
+  }
+
+  /** Alle ungelesenen auf einmal bestätigen (wie die WhatsApp-App), nicht nur die letzte */
+  async markReadMany(chat: string, ids: string[]) {
+    const keys = ids.map((id) => this.keyFor(chat, id)).filter((k) => !k.fromMe);
+    if (!keys.length) return;
+    await this.s.readMessages(keys);
+    this.ev.log(`[read] ${keys.length} bestätigt (${[...new Set(keys.map((k) => k.remoteJid))].join(', ')})`);
   }
 
   async loadHistory() { /* WhatsApp liefert den Verlauf beim Koppeln automatisch */ }
