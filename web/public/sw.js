@@ -82,6 +82,8 @@ self.addEventListener('message', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  // Stille Aufräum-Push (nie an Apple-Geräte): Chat wurde woanders gelesen, nur Mitteilungen schließen und Zahl setzen
+  if (d.type === 'sync') { e.waitUntil(Promise.all([tidy(d, true), badge(d)])); return; }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
     // Chat ist gerade offen und sichtbar: keine Benachrichtigung (außer auf iOS, das verlangt immer eine)
     const ios = /iPhone|iPad|iPod/.test(self.navigator.userAgent);
@@ -105,13 +107,13 @@ function chatHash(id) {
   for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(36);
 }
-function tidy(d) {
+function tidy(d, all) {
   if (typeof d.unread !== 'string') return Promise.resolve();
   const keep = new Set(d.unread ? d.unread.split(',') : []);
   return self.registration.getNotifications().then((ns) => {
     for (const n of ns) {
       const id = n.data && n.data.chatId;
-      if (!id || id === d.chatId || n.tag !== id) continue; // Erinnerungen, Test und die gerade gezeigte bleiben
+      if (!id || (!all && id === d.chatId) || n.tag !== id) continue; // Erinnerungen, Test und die gerade gezeigte bleiben
       if (!keep.has(chatHash(id))) n.close();
     }
   }).catch(() => {});

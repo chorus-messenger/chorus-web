@@ -423,6 +423,11 @@ export function connectEvents(onEvent: (e: HubEvent) => void, onStatus: (online:
   let opened = false;
   let hiddenAt = 0;
   let lastIn = Date.now();
+  // Zuletzt benutzt (Tippen, Klicken, Scrollen, Tastatur, App nach vorne geholt)
+  let lastUse = Date.now();
+  const used = () => { lastUse = Date.now(); };
+  const useEvents = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'] as const; // kein 'scroll': auch automatisches Scrollen bei neuen Nachrichten löst es aus
+  for (const ev of useEvents) window.addEventListener(ev, used, { capture: true, passive: true });
   const open = () => {
     lastIn = Date.now();
     if (timer) { clearTimeout(timer); timer = null; }
@@ -444,7 +449,9 @@ export function connectEvents(onEvent: (e: HubEvent) => void, onStatus: (online:
         // Server fragt vor dem Auslassen einer Push-Nachricht nach, ob die App wirklich offen ist. Eine eingefrorene App antwortet nicht.
         // Nur bestätigen, wenn man die App wirklich vor sich hat: Ein Browser-Tab gilt auch als „sichtbar“, wenn sein Fenster
         // hinter anderen liegt. Dann ging dort keine Mitteilung raus und die Nachricht kam auf diesem Gerät nirgends an.
-        if (e?.type === 'visCheck') { if (document.visibilityState === 'visible' && document.hasFocus()) sock.send(JSON.stringify({ type: 'visAck', n: e.n })); return; }
+        // active = in den letzten 2 Minuten benutzt: Dann bekommt kein Gerät eine Push (man sieht die Nachricht ja hier).
+        // Nur offen, aber unbenutzt (Desktop-Fenster vorne, niemand davor): nur dieses Gerät wird ausgelassen.
+        if (e?.type === 'visCheck') { if (document.visibilityState === 'visible' && document.hasFocus()) sock.send(JSON.stringify({ type: 'visAck', n: e.n, active: Date.now() - lastUse < 120_000 })); return; }
         onEvent(e);
       } catch { /* ignore */ }
     };
@@ -480,8 +487,8 @@ export function connectEvents(onEvent: (e: HubEvent) => void, onStatus: (online:
   let endpoint: string | undefined;
   const loadEndpoint = () => navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()).then((s) => { endpoint = s?.endpoint; }).catch(() => {});
   void loadEndpoint();
-  const sendVisibility = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'visibility', visible: document.visibilityState === 'visible', endpoint })); };
-  const onVis = () => { sendVisibility(); wake(); if (document.visibilityState === 'visible') void loadEndpoint().then(sendVisibility); };
+  const sendVisibility = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'visibility', visible: document.visibilityState === 'visible', focus: document.hasFocus(), endpoint })); };
+  const onVis = () => { if (document.visibilityState === 'visible') used(); sendVisibility(); wake(); if (document.visibilityState === 'visible') void loadEndpoint().then(sendVisibility); };
   // Solange die App offen ist, regelmäßig „sichtbar“ melden; bleibt das aus (App eingefroren), schickt der Server wieder Push
   // Der Server antwortet auf jede Meldung. Kommt 50 s lang nichts, ist die Verbindung still tot (iOS, WLAN ↔ Mobilfunk):
   // neu verbinden. Vorher kamen dann in der offenen App keine Nachrichten und Hinweise mehr, bis man sie neu öffnete.
@@ -499,5 +506,6 @@ export function connectEvents(onEvent: (e: HubEvent) => void, onStatus: (online:
     closed = true; kickSocket = null; if (timer) clearTimeout(timer); clearInterval(beat);
     document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', sendVisibility);
     window.removeEventListener('pageshow', wake); window.removeEventListener('online', wake); ws?.close();
+    for (const ev of useEvents) window.removeEventListener(ev, used, { capture: true });
   };
 }

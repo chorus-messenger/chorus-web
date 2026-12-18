@@ -321,7 +321,10 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const unreadRef = useRef(0);
+  /** Ungelesene des zuletzt angetippten Chats, bevor der Zähler auf 0 ging: Der Chat springt damit zur ersten neuen Nachricht */
+  const openUnread = useRef<{ id: string; n: number; at: number } | null>(null);
   const openChat = useCallback((id: string | null) => {
+    if (id) { const n = chatsRef.current.get(id)?.unread ?? 0; openUnread.current = n ? { id, n, at: Date.now() } : null; }
     const go = () => {
       if (id) { if (location.hash !== '#chat=' + encodeURIComponent(id)) location.hash = 'chat=' + encodeURIComponent(id); }
       else if (location.hash) history.back();
@@ -514,6 +517,18 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     window.addEventListener('focus', again);
     return () => { document.removeEventListener('visibilitychange', again); window.removeEventListener('focus', again); };
   }, []);
+  // Zurück in die App (anderes Fenster/Tab, iPad aus dem Hintergrund), der Chat ist noch offen und es kam inzwischen etwas:
+  // jetzt als gelesen melden. Vorher blieb das liegen, wenn die Live-Verbindung nicht neu aufgebaut wurde,
+  // und beim Absender wurde die Nachricht nicht als gelesen angezeigt.
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      for (const id of linkedRef.current) if (chatsRef.current.get(id)?.unread) markReadNow(id);
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, [markReadNow]);
   // App offen: alle Benachrichtigungen aus der Mitteilungszentrale nehmen (Waynes Wunsch). Was neu ist, sieht man ja jetzt in der App.
   useEffect(() => {
     const clean = () => {
@@ -612,6 +627,10 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
         {chat ? (
           <ChatView key={chat.id} chat={chat} account={account} messages={merged} onBack={() => (solo ? window.close() : openChat(null))} loadOlder={loadOlder} solo={solo} side={wideSide && !solo ? { on: sideOn, toggle: toggleSide } : undefined}
             linked={linkedIds.map((id) => chats.get(id)!).filter(Boolean)} accounts={accounts} focus={focus} planned={planned}
+            unreadAtOpen={linkedIds.reduce((k, id) => {
+              const u = chats.get(id)?.unread ?? 0, o = openUnread.current;
+              return k + (o && o.id === id && Date.now() - o.at < 15_000 ? Math.max(o.n, u) : u);
+            }, 0)}
             onGallery={() => setGallery({ ids: linkedIds, title: chat.title })} onOpenMessage={openAt}
             onRemove={() => { const id = chat.id; openChat(null); removeChats([id]); }}
             onPatchChat={async (p) => { const c = await api.patchChat(chat.id, p); setChats((cs) => new Map(cs).set(c.id, c)); }}
