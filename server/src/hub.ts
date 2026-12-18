@@ -130,7 +130,11 @@ export class Hub {
           const preview = previewText(msg);
           // Ungelesen nur zählen, wenn die Nachricht nicht älter ist als alles Bekannte (nicht beim Nachladen).
           // Gleich alt zählt: Telegram meldet einen neuen Chat samt Zeit vor seiner ersten Nachricht.
-          store.touchChat(cid, msg.ts, preview, !msg.fromMe && msg.ts >= prevLastTs);
+          // Live eingetroffen zählt immer: Signal nimmt die Uhrzeit des Absender-Handys. Geht dessen Uhr ein paar Sekunden nach,
+          // lag die Antwort „vor“ meiner letzten Nachricht und wurde weder als ungelesen gezählt noch gemeldet.
+          const live = !historic && Math.abs(Date.now() - msg.ts) < 5 * 60_000;
+          const older = msg.ts < prevLastTs && !live;
+          store.touchChat(cid, msg.ts, preview, !msg.fromMe && !older);
           // Archivierte Chats bleiben im Archiv und melden sich nicht
           const chat = store.getChat(cid)!;
           // Nur wenn der Messenger Profile liefern kann und verbunden ist (sonst nur Warnungen im Log; queueStaleContacts holt es nach dem Verbinden nach)
@@ -142,7 +146,7 @@ export class Hub {
           // Doppelte gibt es nicht, weil nur neu gespeicherte Nachrichten hier ankommen.
           const age = Date.now() - msg.ts;
           if (!msg.fromMe && !chat.muted && !chat.archived) {
-            if (historic || msg.ts < prevLastTs) console.log(`[push] keine Benachrichtigung: nachgeladene Nachricht (${chat.id})`);
+            if (historic || older) console.log(`[push] keine Benachrichtigung: nachgeladene Nachricht (${chat.id})`);
             else if (age < NOTIFY_MAX_AGE) this.emit({ type: 'notify', chat, message: msg });
             else if (age < 6 * 3600_000) console.log(`[push] keine Benachrichtigung: Nachricht kam ${Math.round(age / 60_000)} Min. zu spät (${chat.id})`);
           }
@@ -514,8 +518,38 @@ export class Hub {
     if (m) this.emit({ type: 'message', message: m });
   }
 
-  /** Bis zu welcher Zeit je Chat schon Lesebestätigungen rausgingen (nur im Speicher; nach Neustart zählt „ungelesen“) */
-  private readUpTo = new Map<string, number>();
+  /** Bis zu welcher Zeit (Nachrichtenzeit) je Chat schon Lesebestätigungen rausgingen. Dauerhaft gespeichert:
+   *  Vorher nur im Speicher, nach jedem Update (Neustart) wusste Chorus es nicht mehr und bestätigte nur noch die letzte Nachricht. */
+  private readUpToCache: Record<string, number> | null = null;
+  private readUpTo(chatId: string): number | undefined {
+    this.readUpToCache ??= this.store.getSetting<Record<string, number>>('readUpTo', {});
+    return this.readUpToCache[chatId];
+  }
+  private setReadUpTo(chatId: string, ts: number) {
+    const m = (this.readUpToCache ??= this.store.getSetting<Record<string, number>>('readUpTo', {}));
+    if ((m[chatId] ?? 0) >= ts) return;
+    m[chatId] = ts;
+    this.store.setSetting('readUpTo', m);
+  }
+  /** Bestätigungen, die nicht rausgingen (dauerhaft gespeichert, damit sie auch einen Neustart überleben) */
+  private readPending(chatId: string): string[] { return this.store.getSetting<Record<string, string[]>>('readPending', {})[chatId] ?? []; }
+  private setReadPending(chatId: string, ids: string[]) {
+    const m = this.store.getSetting<Record<string, string[]>>('readPending', {});
+    if (!ids.length && !m[chatId]) return;
+    if (ids.length) m[chatId] = ids.slice(-100); else delete m[chatId];
+    this.store.setSetting('readPending', m);
+  }
+  /** Fehlgeschlagene Lesebestätigungen später erneut versuchen (Signal gerade nicht verbunden, Zeitüberschreitung …) */
+  private readRetry = new Map<string, { timer: NodeJS.Timeout; tries: number }>();
+  private retryRead(chatId: string) {
+    const r = this.readRetry.get(chatId);
+    const tries = (r?.tries ?? 0) + 1;
+    if (r) clearTimeout(r.timer);
+    if (tries > 6) { this.readRetry.delete(chatId); console.log(`[read] aufgegeben nach 6 Versuchen (${chatId})`); return; }
+    const timer = setTimeout(() => void this.sendReceipts(chatId, true).catch(() => {}), Math.min(30_000 * 2 ** (tries - 1), 15 * 60_000));
+    timer.unref?.();
+    this.readRetry.set(chatId, { timer, tries });
+  }
 
   /** Unsichtbar-Modus: für alle Chats keine Lesebestätigungen senden (einzelne Chats: chat.quiet) */
   get stealth(): boolean { return this.store.getSetting('stealth', false); }
@@ -526,27 +560,52 @@ export class Hub {
     const unread = chat.unread ?? 0;
     this.store.updateChat(chatId, { unread: 0 });
     this.emit({ type: 'chat', chat: this.store.getChat(chatId)! });
-    if (this.stealth || chat.quiet) return; // nur in Chorus gelesen, der Absender sieht nichts
+    await this.sendReceipts(chatId, false, unread);
+  }
+
+  /** Lesebestätigungen für alles Eingehende, das noch nicht bestätigt ist */
+  private async sendReceipts(chatId: string, retry: boolean, unread = 0) {
+    const chat = this.store.getChat(chatId);
+    if (!chat || this.stealth || chat.quiet) return; // nur in Chorus gelesen, der Absender sieht nichts
     const adapter = this.adapters.get(chat.accountId);
-    if (!adapter) return;
+    if (!adapter) { this.retryRead(chatId); return; }
     if (!adapter.markReadMany) {
       // Letzte eingehende Nachricht bestätigen – auch wenn danach eine eigene kam (vorher ging dann gar nichts raus,
       // und Telegram meldete den Chat beim nächsten Verbinden wieder als ungelesen)
       const last = this.store.listMessages(chatId, undefined, 30).filter((m) => !m.fromMe && !m.remoteId.startsWith('local-')).at(-1);
-      if (last) await adapter.markRead(chat.remoteId, last.remoteId).catch((e) => console.log(`[read] Lesebestätigung fehlgeschlagen (${chatId}): ${e?.message ?? e}`));
+      if (last) await adapter.markRead(chat.remoteId, last.remoteId).catch((e) => { console.log(`[read] Lesebestätigung fehlgeschlagen (${chatId}): ${e?.message ?? e}`); this.retryRead(chatId); });
       return;
     }
-    // Signal färbt beim Gegenüber nur die Nachricht blau, deren Zeitstempel bestätigt wird. Vorher ging nur die
-    // letzte raus, alle davor blieben grau. Jetzt: alle eingehenden seit der letzten Bestätigung.
-    const incoming = this.store.listMessages(chatId, undefined, 50).filter((m) => !m.fromMe && !m.deleted && !m.remoteId.startsWith('local-'));
-    const since = this.readUpTo.get(chatId);
-    const todo = since === undefined ? incoming.slice(-Math.max(1, unread)) : incoming.filter((m) => m.ts > since);
-    if (!todo.length) return;
-    this.readUpTo.set(chatId, todo[todo.length - 1].ts);
-    await adapter.markReadMany(chat.remoteId, todo.map((m) => m.remoteId)).catch((e) => {
+    // Signal färbt beim Gegenüber nur die Nachrichten blau, deren Zeitstempel bestätigt werden: alle eingehenden seit der letzten Bestätigung.
+    const recent = this.store.listMessages(chatId, undefined, 60);
+    const incoming = recent.filter((m) => !m.fromMe && !m.deleted && !m.remoteId.startsWith('local-'));
+    const since = this.readUpTo(chatId);
+    let todo: Message[];
+    if (since !== undefined) todo = incoming.filter((m) => m.ts > since);
+    else {
+      // Noch nie bestätigt: alles nach meiner letzten eigenen Nachricht (davor habe ich offensichtlich gelesen), mindestens die Ungelesenen
+      const lastOwn = recent.filter((m) => m.fromMe).at(-1)?.ts ?? 0;
+      const after = incoming.filter((m) => m.ts > lastOwn).slice(-30);
+      const byCount = incoming.slice(-Math.max(1, unread));
+      todo = after.length >= byCount.length ? after : byCount;
+    }
+    const pending = this.readPending(chatId);
+    const ids = [...new Set([...pending, ...todo.map((m) => m.remoteId)])];
+    if (!ids.length) { if (retry) this.readRetry.delete(chatId); return; }
+    const upTo = todo.at(-1)?.ts;
+    try {
+      await adapter.markReadMany(chat.remoteId, ids);
+      if (upTo) this.setReadUpTo(chatId, upTo);
+      this.setReadPending(chatId, []);
+      const r = this.readRetry.get(chatId); if (r) { clearTimeout(r.timer); this.readRetry.delete(chatId); }
+      console.log(`[read] ${ids.length} bestätigt (${chatId})${retry ? ' (erneuter Versuch)' : ''}`);
+    } catch (e: any) {
       console.log(`[read] Lesebestätigung fehlgeschlagen (${chatId}): ${e?.message ?? e}`);
-      if (since === undefined) this.readUpTo.delete(chatId); else this.readUpTo.set(chatId, since);
-    });
+      // Merken, was raus muss, und den Stand trotzdem weiterschieben: Nachgeholt wird aus der Liste
+      this.setReadPending(chatId, ids);
+      if (upTo) this.setReadUpTo(chatId, upTo);
+      this.retryRead(chatId);
+    }
   }
 
   async fetchAttachment(chat: Chat, remoteId: string, index: number, att?: Attachment): Promise<Buffer> {
