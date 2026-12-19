@@ -32,6 +32,7 @@
   --shadow: 0 10px 40px rgba(15, 23, 42, .18);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  --head-cut: 0px;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -64,6 +65,10 @@
     height: var(--safe-t); pointer-events: none; background: var(--strip); transition: background-color .22s ease; }
   /* Köpfe beginnen unter dem Streifen, auch wenn iOS die Seite schon unter der Statusleiste anfangen lässt (Abstand 0) */
   :root { --safe-t: max(env(safe-area-inset-top, 0px), 12px); }
+  /* Die Home-Bildschirm-App beginnt (Stil "default") schon UNTER der Statusleiste, der Streifen ist nur 12 px
+     Pflicht-Abstand. Die Köpfe ziehen deshalb ihren eigenen oberen Abstand um diese 12 px zurück (2 px Luft),
+     sonst wirkt alles weit nach unten gerückt (Statusleiste + Streifen + voller Innenabstand). */
+  :root { --head-cut: min(10px, max(0px, 12px - env(safe-area-inset-top, 0px))); }
   html.shape-cloud #status-strip { --strip-base: var(--cloud-bg); }
   /* Weicher Auslauf unter dem Streifen: keine harte Kante über Seitenleiste, Liste und Chat (der Streifen selbst bleibt deckend) */
   #status-strip::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 18px;
@@ -143,7 +148,7 @@ input, textarea { font: inherit; color: inherit; }
 /* ---------- Grundlayout ---------- */
 .app { height: var(--vvh, 100dvh); display: grid; grid-template-columns: 68px minmax(300px, 380px) 1fr; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .pane-list, .pane-chat { min-height: 0; }
-.rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; padding-top: calc(16px + var(--safe-t)); background: var(--bg-2); border-right: 1px solid var(--line); }
+.rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; padding-top: calc(16px + var(--safe-t) - var(--head-cut)); background: var(--bg-2); border-right: 1px solid var(--line); }
 .rail-spacer { flex: 1; }
 .rail-btn { position: relative; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; color: var(--ink-2); }
 @media (hover: hover) { .rail-btn:hover { background: var(--bg-3); } }
@@ -155,7 +160,7 @@ input, textarea { font: inherit; color: inherit; }
 .net-chip.big { width: 52px; height: 52px; border-radius: 16px; font-size: 22px; }
 
 .pane-list { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); background: var(--bg); }
-.list-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 8px; padding-top: calc(16px + var(--safe-t)); }
+.list-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 8px; padding-top: calc(16px + var(--safe-t) - var(--head-cut)); }
 .list-head h1 { margin: 0; font-size: 24px; letter-spacing: -.3px; }
 .list-head h1.sender-head { font-size: 19px; flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .list-head h1.sender-head small { font-size: 12px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; }
@@ -189,7 +194,7 @@ input, textarea { font: inherit; color: inherit; }
 .empty-chat { height: 100%; display: grid; place-content: center; justify-items: center; gap: 4px; color: var(--ink-3); text-align: center; }
 .empty-chat h2 { margin: 8px 0 0; color: var(--ink); }
 .chat-view { height: 100%; display: flex; flex-direction: column; position: relative; }
-.chat-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; padding-top: calc(10px + var(--safe-t)); background: var(--bg); border-bottom: 1px solid var(--line); z-index: 2; }
+.chat-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; padding-top: calc(10px + var(--safe-t) - var(--head-cut)); background: var(--bg); border-bottom: 1px solid var(--line); z-index: 2; }
 .chat-head .back { display: none; }
 .chat-head-main { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .chat-head-main b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1896,3 +1901,14 @@ html.theme-pastel .today-grid { gap: 18px; }
 /* Farbe je Messenger: Senden-Pfeil in der Farbe des Dienstes, über den die Nachricht rausgeht */
 html.bubbles-net .composer .send-btn:not(.mic)[data-net] { background: var(--net-bg); color: var(--net-ink);
   box-shadow: 0 4px 14px color-mix(in srgb, var(--net-bg) 40%, transparent); }
+
+/* ---------- Köpfe deckend (2026-12-19, Wayne) ----------
+   Statt Glas mit Verlauf: Statusleiste, Streifen und Kopf sind eine durchgehende, deckende Fläche.
+   Der Verlauf sah je nach Inhalt darunter anders aus (blaue Blase → bläulich-fleckiger Rand). Steht am Ende, damit
+   es die Glas-Regeln von Wolke und Pastell überschreibt. Eine feine Linie trennt Kopf und Inhalt. */
+html .list-scroll > .list-head, html .chat-glass-top { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.shape-cloud .list-scroll > .list-head, html.shape-cloud .chat-glass-top { background: var(--cloud-bg); }
+html.shape-cloud .chat-glass-top { box-shadow: 0 1px 0 var(--line); }
+html.shape-cloud .list-scroll > .list-head::after { display: block; }
+/* Unter deckendem Kopf kein Auslauf des Streifens nötig (lag sonst als Schleier über Seitenleiste/Liste) */
+#status-strip::after { display: none !important; }
