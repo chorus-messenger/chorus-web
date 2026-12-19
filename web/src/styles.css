@@ -48,20 +48,35 @@
 * { box-sizing: border-box; }
 /* iOS 26/27 legt in Home-Bildschirm-Apps einen Weichzeichner („scroll pocket“) über den oberen Rand, der weit in
    die Kopfleiste reicht. WebKit lässt ihn nur weg, solange ein deckendes, fixiertes, (fast) volle Breite einnehmendes
-   Element die Oberkante berührt. Dieser Streifen ist das Element: einfarbig in der Farbe der Statusleiste,
-   Inhalte laufen darunter durch wie unter einer festen Leiste. Nur iOS (-webkit-touch-callout).
-   z-index unter Player-Leiste (40, selbst deckend), Dialogen, Bildbetrachter und Editor. */
+   Element die Oberkante des SICHTBAREN Bereichs berührt und dort zuoberst liegt. Dieser Streifen ist das Element:
+   einfarbig in der Farbe der Statusleiste, Inhalte laufen darunter durch wie unter einer festen Leiste. Nur iOS.
+   Der Weichzeichner kam bisher immer dann zurück, wenn
+   1. die Tastatur offen war: iOS schiebt den sichtbaren Bereich nach unten (visualViewport.offsetTop), der Streifen
+      blieb bei top 0 oberhalb des Bildes → er wandert jetzt mit --vvt mit (wie .app und .modal-bg);
+   2. etwas Halbdurchsichtiges darüber lag (Blatt-Hintergrund .modal-bg, Menü-.overlay, Bildbetrachter): dann war das
+      oberste Element am Rand nicht deckend → der Streifen liegt jetzt über allem und nimmt die Mischfarbe an,
+      die darunter zu sehen wäre (abgedunkelter Grund, Schwarz beim Bildbetrachter, App-Farbe bei der Player-Leiste).
+   Nicht wieder unter Dialoge legen und nie black-translucent als Statusleisten-Stil setzen (index.html). */
 #status-strip { display: none; }
 @supports (-webkit-touch-callout: none) {
-  #status-strip { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 39;
-    height: var(--safe-t); pointer-events: none; background: var(--bg); }
+  #status-strip { --strip-base: var(--bg); --strip: var(--strip-base);
+    display: block; position: fixed; top: var(--vvt, 0px); left: 0; right: 0; z-index: 1000;
+    height: var(--safe-t); pointer-events: none; background: var(--strip); transition: background-color .22s ease; }
   /* Köpfe beginnen unter dem Streifen, auch wenn iOS die Seite schon unter der Statusleiste anfangen lässt (Abstand 0) */
   :root { --safe-t: max(env(safe-area-inset-top, 0px), 12px); }
-  html.shape-cloud #status-strip { background: var(--cloud-bg); }
+  html.shape-cloud #status-strip { --strip-base: var(--cloud-bg); }
   /* Weicher Auslauf unter dem Streifen: keine harte Kante über Seitenleiste, Liste und Chat (der Streifen selbst bleibt deckend) */
   #status-strip::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 18px;
-    background: linear-gradient(to bottom, var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); }
-  html.shape-cloud #status-strip::after { background: linear-gradient(to bottom, var(--cloud-bg), color-mix(in srgb, var(--cloud-bg) 0%, transparent)); }
+    background: linear-gradient(to bottom, var(--strip), color-mix(in srgb, var(--strip) 0%, transparent)); }
+  /* Was gerade oben am Rand zu sehen wäre, bestimmt die Farbe (Reihenfolge = was zuoberst liegt) */
+  html:has(.player-bar) #status-strip { --strip: var(--accent); }
+  html:has(.overlay) #status-strip { --strip: color-mix(in srgb, var(--strip-base), #000 8%); }
+  html:has(.modal-bg) #status-strip { --strip: color-mix(in srgb, var(--strip-base), rgb(15 23 42) 45%); }
+  html.shape-cloud:has(.modal-bg) #status-strip { --strip: color-mix(in srgb, var(--strip-base), #000 28%); }
+  html:has(.fileview) #status-strip { --strip: var(--bg); }
+  html:has(.lightbox) #status-strip, html:has(.ie) #status-strip { --strip: #000; }
+  /* Über Leisten und Fenstern keinen Auslauf: der läge sonst als Schleier auf deren Oberkante */
+  html:is(:has(.player-bar), :has(.modal-bg), :has(.fileview), :has(.lightbox), :has(.ie)) #status-strip::after { display: none; }
 }
 html, body, #root { height: 100%; margin: 0; }
 html, body { overflow: hidden; }
@@ -396,9 +411,9 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
   .list-head h1 { font-size: 28px; }
   /* Wie die App an den sichtbaren Bereich gebunden: Mit Tastatur schiebt iOS sonst den Kopf des Fensters nach oben aus dem Bild */
   .modal-bg { padding: 0; place-items: end stretch; bottom: auto; top: var(--vvt, 0); height: var(--vvh, 100dvh); }
-  .modal, .modal.wide { max-width: none; border-radius: 24px 24px 0 0; max-height: calc(var(--vvh, 100dvh) - 6dvh); padding-bottom: var(--safe-b); }
+  .modal, .modal.wide { max-width: none; border-radius: 24px 24px 0 0; max-height: calc(var(--vvh, 100dvh) - max(6dvh, var(--safe-t) + 10px)); padding-bottom: var(--safe-b); }
   /* Suchfeld bleibt stehen, nur die Liste scrollt */
-  .modal-body.newchat { overflow: hidden; flex: 1; min-height: min(50vh, calc(var(--vvh, 100dvh) - 6dvh - 70px)); }
+  .modal-body.newchat { overflow: hidden; flex: 1; min-height: min(50vh, calc(var(--vvh, 100dvh) - max(6dvh, var(--safe-t) + 10px) - 70px)); }
   .modal-body.newchat .chats { max-height: none; }
   .att-img, .att-video { max-width: 72vw; }
 }
@@ -465,7 +480,7 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 
 /* ---------- Player-Leiste (Sprachnachricht läuft weiter) ---------- */
 .app.with-player { padding-top: calc(48px + var(--safe-t)); }
-.player-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 40; height: calc(48px + var(--safe-t)); padding: var(--safe-t) 10px 0; display: flex; align-items: center; gap: 10px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+.player-bar { position: fixed; top: var(--vvt, 0px); left: 0; right: 0; z-index: 40; height: calc(48px + var(--safe-t)); padding: var(--safe-t) 10px 0; display: flex; align-items: center; gap: 10px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 2px 10px rgba(0,0,0,.15); }
 .player-bar .icon-btn { color: inherit; }
 @media (hover: hover) { .player-bar .icon-btn:hover { background: rgba(255,255,255,.18); } }
 .player-info { display: grid; text-align: left; min-width: 0; max-width: 34%; line-height: 1.15; color: inherit; }
