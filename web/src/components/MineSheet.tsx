@@ -14,8 +14,10 @@ import { bdayWhen, useBirthdays } from './Birthdays';
  * „Meins“: alles, was du selbst angelegt hast, an einem Ort – Gemerktes, Erinnerungen, geplante Nachrichten,
  * Notizen an mich, Medien und die Statistik. Vorher lag das in Galerie, einzelnen Chats und den Einstellungen verteilt.
  */
-export function MineSheet({ chats, name, onClose, onGallery, onOpenChat, onOpenPlanned }: {
+export function MineSheet({ chats, name, onClose, onGallery, onOpenChat, onOpenPlanned, asPage }: {
   chats: Map<string, Chat>; name: string; onClose: () => void;
+  /** Als eigene Seite (Tab „Meins“ am Handy) statt als Fenster */
+  asPage?: boolean;
   onGallery: (tab: MediaKind) => void; onOpenChat: (id: string) => void; onOpenPlanned: (p: Planned) => void;
 }) {
   const planned = usePlanned();
@@ -41,15 +43,13 @@ export function MineSheet({ chats, name, onClose, onGallery, onOpenChat, onOpenP
     );
   };
 
-  return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal wide ios-settings mine-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Meins')}>
-        <header className="ios-head">
-          {stats ? <button className="ios-back" onClick={() => setStats(false)}><Icon name="back" size={22} /><span>{T('Meins')}</span></button> : <span />}
-          <h2>{stats ? T('Statistik') : T('Meins')}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
-        </header>
-        <div className="ios-scroll">
+  const body = (
+        <div className={asPage ? 'tab-scroll' : 'ios-scroll'}>
+          {asPage && <>
+            {stats && <button className="sp-back" onClick={() => setStats(false)}><Icon name="back" size={20} /><span>{T('Meins')}</span></button>}
+            <header className="sp-header"><i className="sp-bar" /><h1>{stats ? T('Statistik') : T('Meins')}</h1>
+              {!stats && <p>{T('Gemerktes, Erinnerungen, Geplantes und Notizen')}</p>}</header>
+          </>}
           {stats ? <StatsPage name={name} onOpenChat={(id) => { onClose(); onOpenChat(id); }} /> : <>
             <div className="ios-card">
               <MineRow icon="star" color="#ff9500" title={T('Gemerkt')} sub={T('Nachrichten, die du dir gemerkt hast')} onClick={() => onGallery('starred')} />
@@ -83,6 +83,17 @@ export function MineSheet({ chats, name, onClose, onGallery, onOpenChat, onOpenP
             </div>
           </>}
         </div>
+  );
+  if (asPage) return <div className="tab-page mine-page">{body}</div>;
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal wide ios-settings mine-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Meins')}>
+        <header className="ios-head">
+          {stats ? <button className="ios-back" onClick={() => setStats(false)}><Icon name="back" size={22} /><span>{T('Meins')}</span></button> : <span />}
+          <h2>{stats ? T('Statistik') : T('Meins')}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
+        </header>
+        {body}
       </div>
     </div>
   );

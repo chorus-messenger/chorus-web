@@ -121,9 +121,10 @@ export async function setCustomBg(file: File): Promise<void> {
 
 /** Blasen-Stil: rund (Standard), eckig-minimal, kompakt (enger, kleiner, für Vielschreiber),
  *  Wolke (weiße Blasen mit weichem Schatten auf hellem Grund, eigene zart getönt; Designrunde 2026-12-14) */
-export type BubbleShape = 'pastel' | 'round' | 'square' | 'compact' | 'cloud';
+export type BubbleShape = 'sphere' | 'pastel' | 'round' | 'square' | 'compact' | 'cloud';
 export const BUBBLE_SHAPES: { id: BubbleShape; name: string; hint: string }[] = [
-  { id: 'pastel', name: T('Pastell'), hint: T('Standard: zarter Farbverlauf im Hintergrund, weiße Karten mit großen Radien, kräftige Überschriften – in der ganzen App') },
+  { id: 'sphere', name: T('Standard'), hint: T('Wie Photon und Intersphere: ruhiger heller Grund, weiße Karten mit feiner Linie, kräftige Überschriften – in der ganzen App') },
+  { id: 'pastel', name: T('Pastell'), hint: T('Zarter Farbverlauf im Hintergrund, weiße Karten mit großen Radien, kräftige Überschriften – in der ganzen App') },
   { id: 'round', name: T('Rund'), hint: T('Weiche, runde Blasen') },
   { id: 'square', name: T('Eckig'), hint: T('Klare Kanten, minimal') },
   { id: 'compact', name: T('Kompakt'), hint: T('Enger und kleiner, mehr auf einen Blick') },
@@ -131,18 +132,19 @@ export const BUBBLE_SHAPES: { id: BubbleShape; name: string; hint: string }[] = 
 ];
 const SHAPE_KEY = 'inbox:bubbleShape';
 export function loadShape(): BubbleShape {
-  // Neues Standard-Design „Pastell“ (2026-12-14): einmalig alle darauf umstellen, danach frei wählbar
-  if (localStorage.getItem('inbox:shapeV') !== '2') { localStorage.removeItem(SHAPE_KEY); localStorage.setItem('inbox:shapeV', '2'); }
+  // Neues Standard-Design wie Photon/Intersphere (2026-12-21): einmalig alle darauf umstellen, danach frei wählbar
+  if (localStorage.getItem('inbox:shapeV') !== '3') { localStorage.removeItem(SHAPE_KEY); localStorage.setItem('inbox:shapeV', '3'); }
   const s = localStorage.getItem(SHAPE_KEY);
-  return s === 'round' || s === 'square' || s === 'compact' || s === 'cloud' ? s : 'pastel';
+  return s === 'pastel' || s === 'round' || s === 'square' || s === 'compact' || s === 'cloud' ? s : 'sphere';
 }
 export function applyShape(s = loadShape()) {
   const c = document.documentElement.classList;
   c.toggle('shape-square', s === 'square');
   c.toggle('shape-compact', s === 'compact');
   // Pastell baut auf „Wolke“ auf (schwebende Karten) und ergänzt Verlauf, Typo und Farben
-  c.toggle('shape-cloud', s === 'cloud' || s === 'pastel');
+  c.toggle('shape-cloud', s === 'cloud' || s === 'pastel' || s === 'sphere');
   c.toggle('theme-pastel', s === 'pastel');
+  c.toggle('theme-sphere', s === 'sphere');
 }
 export function saveShape(s: BubbleShape) { localStorage.setItem(SHAPE_KEY, s); applyShape(s); }
 

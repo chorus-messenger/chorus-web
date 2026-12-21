@@ -37,27 +37,44 @@ requestAnimationFrame(syncThemeColor);
 
 // iOS verkleinert beim Einblenden der Tastatur nicht die Seite, sondern schiebt sie hoch.
 // Wir passen die App deshalb an den sichtbaren Bereich an, damit nichts verrutscht und keine Lücke entsteht.
+// Überarbeitet 2026-12-21 (iPad: Chat rutschte hoch/runter oder blieb oben stehen):
+//  - Gilt für jedes Gerät mit Touch (html.touch), nicht nur für schmale Fenster. Vorher war das iPad quer
+//    (breiter als 860 px) gar nicht an den sichtbaren Bereich gebunden und wurde von Safari verschoben.
+//  - Die gemerkte Tastaturhöhe gilt je Ausrichtung und lernt auch „keine Tastatur“ (Hardware-Tastatur,
+//    schwebende Tastatur am iPad). Vorher schrumpfte die App beim Fokus um eine alte Tastaturhöhe und
+//    sprang dann zurück.
+//  - Ändert sich das Fenster ohne Tastatur (Drehen, Split View, Stage Manager), gilt die neue Höhe sofort als volle Höhe.
+//  - Nach dem Schließen der Tastatur steht die App immer wieder oben bündig (Fenster zurückgescrollt).
 const vv = window.visualViewport;
-if (vv) {
+const touchDevice = navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
+if (touchDevice) document.documentElement.classList.add('touch');
+if (vv && touchDevice) {
   const root = document.documentElement;
   let maxH = vv.height;
+  const orient = () => (window.innerWidth > window.innerHeight ? 'l' : 'p');
+  const kbKey = () => `inbox:kbh:${orient()}`;
   // Tastaturhöhe merken: Beim nächsten Fokus gleitet die App sofort mit der Tastatur nach oben,
   // statt erst nach dem Einblenden (iOS meldet die neue Höhe erst, wenn die Tastatur schon steht).
-  let kbH = Number(localStorage.getItem('inbox:kbh')) || 0;
-  window.addEventListener('orientationchange', () => { maxH = 0; kbH = 0; setTimeout(fit, 300); });
-  const touch = window.matchMedia('(hover: none)').matches;
+  let kbH = Number(localStorage.getItem(kbKey())) || 0;
+  /** größte Tastaturhöhe der laufenden Eingabe (0 = es kam keine Bildschirmtastatur) */
+  let sessionMax = -1;
   // In der iOS-Web-App schrumpft innerHeight mit, daran lässt sich die Tastatur nicht erkennen.
-  // Deshalb zusätzlich: Ein Textfeld hat den Fokus = Tastatur offen (auf Touch-Geräten).
-  const typing = () => touch && !!document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]');
+  // Deshalb zusätzlich: Ein Textfeld hat den Fokus = Tastatur möglich.
+  const typing = () => !!document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=button]):not([type=submit]), textarea, select, [contenteditable]');
   let settleT: number[] = [];
   const set = (h: number, kbd: boolean) => {
-    root.style.setProperty('--vvh', `${h}px`);
+    root.style.setProperty('--vvh', `${Math.round(h)}px`);
     root.classList.toggle('kbd', kbd);
     if (!kbd) root.style.setProperty('--vvt', '0px'); // ohne Tastatur ist die App immer oben bündig
   };
+  const pinTop = () => { if (window.scrollY || document.documentElement.scrollTop) window.scrollTo(0, 0); };
+  const learn = () => {
+    if (sessionMax < 0) return;
+    kbH = sessionMax > 120 ? Math.round(sessionMax) : 0;
+    localStorage.setItem(kbKey(), String(kbH));
+    sessionMax = -1;
+  };
   // Vorhergesagte Höhen (Tastatur zu, Rückkehr aus dem Hintergrund) später mit der echten Größe abgleichen.
-  // Sonst bleibt eine zu große Höhe stehen, wenn iOS danach kein resize mehr meldet, und das Eingabefeld
-  // ragt unten aus dem Bild (z. B. nach dem Foto-Picker).
   const settle = () => {
     settleT.forEach(clearTimeout);
     settleT = [450, 1100].map((ms) => window.setTimeout(() => {
@@ -66,7 +83,7 @@ if (vv) {
         // Deutlich kleiner = iOS meldet noch die alte Tastaturhöhe; dann die Vorhersage stehen lassen.
         if (maxH - vv.height > 120) return;
         maxH = vv.height;
-        if (window.scrollY) window.scrollTo(0, 0);
+        pinTop();
       }
       fit();
     }, ms));
@@ -74,28 +91,31 @@ if (vv) {
   const fit = () => {
     // Im Hintergrund meldet iOS teils unsinnige Größen (bis 0). Die nicht übernehmen, sonst bleibt die App beim Öffnen leer.
     if (document.visibilityState === 'hidden' || vv.height < 150) return;
-    maxH = Math.max(maxH, vv.height);
-    const diff = maxH - vv.height;
-    // Ohne fokussiertes Textfeld kann auf dem Handy keine Tastatur offen sein. Meldet iOS trotzdem eine kleine Höhe
-    // (veraltet, z. B. wenn das Eingabefeld beim Start einer Sprachaufnahme verschwindet und kein focusout kommt),
-    // volle Höhe nehmen, statt unter der Leiste eine leere Fläche zu lassen.
-    if (touch && !typing() && diff > 120) {
-      set(maxH, false);
-      if (window.scrollY) window.scrollTo(0, 0);
+    if (!typing()) {
+      // Ohne Textfeld im Fokus gibt es keine Tastatur: die sichtbare Höhe IST die volle Höhe (auch nach Drehen,
+      // Split View, Stage Manager). Nur eine deutlich kleinere Meldung gilt als veraltete Tastaturhöhe.
+      if (maxH - vv.height > 120) { set(maxH, false); pinTop(); return; }
+      maxH = vv.height;
+      set(vv.height, false);
+      pinTop();
       return;
     }
-    if (diff > 120 && Math.abs(diff - kbH) > 4) { kbH = diff; localStorage.setItem('inbox:kbh', String(Math.round(diff))); }
-    root.style.setProperty('--vvt', `${vv.offsetTop}px`);
-    set(vv.height, window.innerHeight - vv.height > 120 || diff > 120 || typing());
+    maxH = Math.max(maxH, vv.height);
+    const diff = maxH - vv.height;
+    sessionMax = Math.max(sessionMax, diff);
+    root.style.setProperty('--vvt', `${Math.max(0, vv.offsetTop)}px`);
+    set(vv.height, diff > 120);
   };
   document.addEventListener('focusin', (e) => {
+    if (!typing()) return;
+    if (sessionMax < 0) sessionMax = 0;
     // Safari schiebt beim Fokus die ganze Seite hoch, wenn das Feld unten unter der späteren Tastatur liegt,
     // und beim Wegklappen wieder zurück. Das war das Flackern (erst weiße Fläche, dann wandert der Chat).
     // Ist das Feld im Moment des Fokus durchsichtig, verzichtet Safari darauf; die App schrumpft ja ohnehin selbst.
     // Safari entscheidet erst, wenn die Tastatur anläuft (nicht sofort beim Fokus); nur einen Tick unsichtbar
-    // reichte deshalb nur manchmal. Darum kurz unsichtbar lassen und sanft wieder einblenden.
+    // reichte deshalb nur manchmal. Darum kurz unsichtbar lassen und sanft wieder einblenden. (PR #152, bestätigt)
     const el = e.target as HTMLElement | null;
-    if (touch && typing() && el?.style) {
+    if (el?.style) {
       el.style.transition = 'none';
       el.style.opacity = '0';
       setTimeout(() => {
@@ -104,11 +124,14 @@ if (vv) {
         setTimeout(() => { el.style.transition = ''; }, 200);
       }, 150);
     }
-    if (typing() && kbH && maxH - vv.height < 120) { set(maxH - kbH, true); settle(); } // vorausgleiten
+    // vorausgleiten, wenn auf diesem Gerät in dieser Ausrichtung zuletzt eine Bildschirmtastatur kam
+    if (kbH > 120 && maxH - vv.height < 120) { set(maxH - kbH, true); settle(); }
     else fit();
   });
   document.addEventListener('focusout', () => setTimeout(() => {
-    if (!typing() && touch && maxH - vv.height > 120) { set(maxH, false); settle(); } // schon mit zurückgleiten
+    if (typing()) { fit(); return; } // Fokus nur gewechselt (z. B. ins nächste Feld)
+    learn();
+    if (maxH - vv.height > 120) { set(maxH, false); pinTop(); settle(); } // schon mit zurückgleiten
     else fit();
   }, 30));
   // Zurück aus dem Hintergrund (z. B. über eine Benachrichtigung): iOS meldet die Fenstergröße erst verspätet
@@ -117,20 +140,27 @@ if (vv) {
   const snap = () => {
     root.classList.remove('vv-ready');
     set(maxH || vv.height, false);
+    pinTop();
     settle();
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('vv-ready')));
   };
   document.addEventListener('visibilitychange', () => {
-    if (!touch) return;
     if (document.visibilityState === 'hidden') { (document.activeElement as HTMLElement | null)?.blur?.(); snap(); }
     else if (!typing()) snap();
   });
-  window.addEventListener('pageshow', () => { if (touch && !typing()) snap(); });
+  window.addEventListener('pageshow', () => { if (!typing()) snap(); });
+  // Drehen: neue Ausrichtung, eigene gemerkte Tastaturhöhe, volle Höhe neu messen
+  const reorient = () => { maxH = 0; kbH = Number(localStorage.getItem(kbKey())) || 0; setTimeout(fit, 300); };
+  window.addEventListener('orientationchange', reorient);
+  let lastO = orient();
+  window.addEventListener('resize', () => { if (orient() !== lastO) { lastO = orient(); reorient(); } else if (!typing()) fit(); });
   // Verschwindet das fokussierte Feld aus der Seite (Aufnahme, Chatwechsel), meldet Safari kein focusout.
   // Solange die App „Tastatur offen“ annimmt, deshalb kurz nachsehen, ob noch ein Textfeld den Fokus hat.
-  window.setInterval(() => { if (touch && root.classList.contains('kbd') && !typing()) fit(); }, 700);
+  window.setInterval(() => { if (root.classList.contains('kbd') && !typing()) { learn(); fit(); } }, 700);
   vv.addEventListener('resize', fit);
   vv.addEventListener('scroll', fit);
+  // Safari scrollt beim Fokus manchmal das Fenster selbst (trotz overflow hidden): ohne Tastatur sofort zurück
+  window.addEventListener('scroll', () => { if (!root.classList.contains('kbd')) pinTop(); }, { passive: true });
   fit();
   requestAnimationFrame(() => root.classList.add('vv-ready'));
 }

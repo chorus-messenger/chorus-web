@@ -18,7 +18,6 @@ import { PushSection } from './PushSection';
 import { WatchSection } from './WatchSettings';
 import { Avatar } from './Rail';
 import { loadAccent } from '../bubbles';
-import { useExit } from '../useExit';
 import { T, LANGS, lang, langChoice, locale, setLangChoice } from '../i18n';
 import { GifSetup } from './GifPicker';
 import { disableFaceId, enableFaceId, faceIdEnabled, faceIdSupported } from '../faceid';
@@ -56,50 +55,66 @@ function Row({ tile, title, sub, value, onClick, chevron = true, danger }: {
   );
 }
 
-export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfileChanged, onReload, onOpenChat, initial }: {
-  initial?: string | null; server: ServerState; accounts: Account[]; onOpenChat: (id: string) => void; onClose: () => void; onAdd: () => void; onLocked: () => void; onProfileChanged: () => void; onReload: () => Promise<void>;
+/** Navigation der Einstellungsseite: Gruppen mit farbigen Kacheln (wie Photon/Intersphere) */
+type NavItem = { id: Page; title: string; icon: string; color: string };
+function navGroups(admin: boolean): { title: string; items: NavItem[] }[] {
+  const g = [
+    { title: T('Konto'), items: [
+      { id: 'me', title: T('Mein Profil'), icon: 'user', color: '#2563eb' },
+      { id: 'konten', title: T('Konten & Dienste'), icon: 'key', color: '#17a673' },
+      { id: 'look', title: T('Aussehen'), icon: 'palette', color: '#0ea5e9' },
+      { id: 'lang', title: T('Sprache'), icon: 'globe', color: '#4f46e5' },
+      { id: 'push', title: T('Benachrichtigungen'), icon: 'bell', color: '#e5484d' },
+      { id: 'ai', title: T('KI-Assistent'), icon: 'sparkle', color: '#9333ea' },
+      { id: 'security', title: T('Sicherheit & Daten'), icon: 'shield', color: '#475569' },
+      { id: 'labs', title: T('Labor'), icon: 'settings', color: '#d68a00' },
+    ] as NavItem[] },
+  ];
+  if (admin) g.push({ title: T('Verwaltung'), items: [
+    { id: 'profiles', title: T('Profile'), icon: 'users', color: '#ea580c' },
+    { id: 'server', title: T('Server'), icon: 'server', color: '#0891b2' },
+  ] });
+  g.push({ title: T('Info'), items: [{ id: 'about', title: T('Über Chorus'), icon: 'info', color: '#64748b' }] });
+  return g;
+}
+/** Unterseiten gehören in der Navigation zu ihrer Hauptseite */
+const parentOf = (p: Page): Page => (p.startsWith('acc:') || p.startsWith('conn:') || p === 'gif' || p === 'watch' ? 'konten' : p);
+const SUBTITLES: Partial<Record<string, string>> = {
+  me: T('Name und Profilbild, so sehen dich andere in Chorus.'),
+  konten: T('Messenger, Nextcloud, KI und weitere Zugänge.'),
+  look: T('App-Farbe, Blasen, Hintergrund und Schrift.'),
+  lang: T('Sprache der Oberfläche.'),
+  push: T('Mitteilungen auf diesem Gerät.'),
+  ai: T('Zusammenfassungen, Antwortvorschläge, Transkription.'),
+  security: T('Face ID, Zwei-Faktor, Passwort und Sicherung.'),
+  labs: T('Funktionen ein- und ausblenden.'),
+  profiles: T('Wer Chorus auf diesem Server benutzt.'),
+  server: T('Version, Speicher und Wartung.'),
+};
+
+/** Einstellungen als eigene Seite (kein Fenster mehr). Groß: Navigation links, Inhalt rechts. Handy: Liste → Unterseite.
+ *  Die Seite steht in der Adresse (#settings/…), so funktionieren Zurück-Taste und iOS-Zurückwischen. */
+export function Settings({ server, accounts, page: rawPage, wide, onGo, onBack, onClose, onAdd, onLocked, onProfileChanged, onReload }: {
+  page: string | null; wide: boolean; onGo: (p: string, replace?: boolean) => void; onBack: () => void;
+  server: ServerState; accounts: Account[]; onOpenChat: (id: string) => void; onClose: () => void; onAdd: () => void; onLocked: () => void; onProfileChanged: () => void; onReload: () => Promise<void>;
 }) {
   const me = server.profile!;
   const [comfort, setComfort] = useState(me.comfort);
   const pid = me.id;
   const [pw, setPw] = useState({ old: '', a: '', b: '', msg: '' });
-  const [page, setPage] = useState<Page | null>((initial as Page) ?? null);
+  // Groß ohne gewählte Seite: erste Seite zeigen
+  const shown = (rawPage || (wide ? 'me' : null)) as Page | null;
   const [sync, setSync] = useState<'idle' | 'busy' | 'fail'>('idle');
   const [lastSync, setLastSync] = useState(() => Number(localStorage.getItem('inbox:lastSync')) || 0);
   const runSync = async () => {
     if (sync === 'busy') return; setSync('busy');
     try { await onReload(); const t = Date.now(); localStorage.setItem('inbox:lastSync', String(t)); setLastSync(t); setSync('idle'); } catch { setSync('fail'); }
   };
-  const [last, setLast] = useState<Page | null>((initial as Page) ?? null);
-  const anim = useExit(!!page, 320);
-  const shown = page ?? last;
-  // Unterseiten als Stapel: „Zurück“ führt immer dorthin, woher man kam (z. B. Konten & Dienste → Nextcloud → zurück)
-  const stack = useRef<Page[]>([]);
-  const go = (p: Page) => { if (page) stack.current.push(page); setLast(p); setPage(p); scrollTop(); };
-  const back = () => { const prev = stack.current.pop(); if (prev) { setLast(prev); setPage(prev); scrollTop(); } else setPage(null); };
-  const scrollTop = () => requestAnimationFrame(() => pageRef.current?.querySelector('.ios-scroll')?.scrollTo(0, 0));
-
-  // Vom linken Rand nach rechts wischen = zurück (wie unter iOS)
-  const pageRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number; dx: number; on: boolean } | null>(null);
-  const onTouchStart = (e: React.TouchEvent) => {
-    const t = e.touches[0];
-    const left = pageRef.current?.getBoundingClientRect().left ?? 0;
-    drag.current = t.clientX - left < 32 ? { x: t.clientX, y: t.clientY, dx: 0, on: false } : null;
-  };
-  const onTouchMove = (e: React.TouchEvent) => {
-    const d = drag.current; if (!d || !pageRef.current) return;
-    const t = e.touches[0]; d.dx = Math.max(0, t.clientX - d.x);
-    if (!d.on && Math.abs(t.clientY - d.y) > 12 && d.dx < 12) { drag.current = null; return; }
-    if (d.dx > 6) d.on = true;
-    if (d.on) { pageRef.current.style.transition = 'none'; pageRef.current.style.transform = `translateX(${d.dx}px)`; }
-  };
-  const onTouchEnd = () => {
-    const d = drag.current; drag.current = null; const el = pageRef.current;
-    if (!d?.on || !el) return;
-    el.style.transition = ''; el.style.transform = '';
-    if (d.dx > 90) back();
-  };
+  const mainRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { mainRef.current?.scrollTo(0, 0); }, [shown]);
+  // Unterseiten (Konto, Dienst, GIFs …) kommen in den Verlauf; Hauptseiten am großen Bildschirm ersetzen nur
+  const go = (p: Page) => onGo(p, wide && parentOf(p) === p);
+  const back = onBack;
 
   const changePw = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -214,74 +229,56 @@ export function Settings({ server, accounts, onClose, onAdd, onLocked, onProfile
     return null;
   };
 
-  return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal wide ios-settings" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={T('Einstellungen')}>
-        <div className={`ios-layer ios-main${anim.mounted && !anim.closing ? ' behind' : ''}`} aria-hidden={!!page}>
-          <header className="ios-head">
-            <span />
-            <h2>{T('Einstellungen')}</h2>
-            <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
-          </header>
-          <div className="ios-scroll">
-            <div className="ios-card">
-              <button className="ios-row ios-me" onClick={() => go('me')}>
-                <Avatar name={me.name} size={58} src={me.avatar} />
-                <span className="ios-row-main">
-                  <span className="ios-row-text"><span className="ios-title big">{me.name}</span><small>{me.admin ? T('Admin · ') : ''}{T('Profilbild und Name')}</small></span>
-                  <Icon name="chevron" size={18} />
-                </span>
+  const groups = navGroups(!!me.admin);
+  const active = shown ? parentOf(shown) : null;
+  const isSub = !!shown && parentOf(shown) !== shown;
+  const nav = (
+    <nav className="sp-nav" aria-label={T('Einstellungen')}>
+      <div className="sp-nav-head">
+        <button className="sp-back" onClick={onClose}><Icon name="back" size={20} /><span>{T('Chats')}</span></button>
+        <h1>{T('Einstellungen')}</h1>
+      </div>
+      <button className="sp-me" onClick={() => go('me')}>
+        <Avatar name={me.name} size={wide ? 40 : 56} src={me.avatar} />
+        <span><b>{me.name}</b><small>{me.admin ? T('Admin · ') : ''}{T('Profilbild und Name')}</small></span>
+        <Icon name="chevron" size={18} />
+      </button>
+      {groups.map((g) => (
+        <div key={g.title} className="sp-group">
+          <p className="sp-label">{g.title}</p>
+          <div className="sp-items">
+            {g.items.map((it) => (
+              <button key={it.id} className={`sp-item${active === it.id ? ' on' : ''}`} onClick={() => go(it.id)} aria-current={active === it.id ? 'page' : undefined}>
+                <Tile color={it.color} icon={it.icon} />
+                <span className="sp-item-title">{it.title}</span>
+                {it.id === 'konten' && accounts.length > 0 && <AccountsBadge accounts={accounts} />}
+                {it.id === 'security' && <small className="sp-val">{me.totp ? T('2FA an') : T('2FA aus')}</small>}
+                {it.id === 'about' && <small className="sp-val">{server.version}</small>}
+                <Icon name="chevron" size={18} />
               </button>
-            </div>
-
-            <div className="ios-card">
-              <Row tile={<Tile color="#34c759" icon="key" />} title={T('Konten & Dienste')}
-                sub={T('Messenger, Nextcloud, KI und mehr')}
-                value={accounts.length ? <AccountsBadge accounts={accounts} /> : undefined} onClick={() => go('konten')} />
-            </div>
-
-            <div className="ios-card">
-              <Row tile={<Tile color="#007aff" icon="palette" />} title={T('Aussehen')} value={bubbleMode} onClick={() => go('look')} />
-              <Row tile={<Tile color="#5856d6" icon="globe" />} title={T('Sprache')} value={LANGS.find((l) => l.id === lang)?.name} onClick={() => go('lang')} />
-              <Row tile={<Tile color="#ff3b30" icon="bell" />} title={T('Benachrichtigungen')} value={pushOn ? T('Push an') : undefined} onClick={() => go('push')} />
-              <Row tile={<Tile color="#af52de" icon="sparkle" />} title={T('KI-Assistent')} onClick={() => go('ai')} />
-            </div>
-
-            <div className="ios-card">
-              <Row tile={<Tile color="#8e8e93" icon="shield" />} title={T('Sicherheit & Daten')} sub={T('Zwei-Faktor, Passwort, Sicherung')} value={me.totp ? T('2FA an') : T('2FA aus')} onClick={() => go('security')} />
-            </div>
-
-            <div className="ios-card">
-              <Row tile={<Tile color="#ff9500" icon="settings" />} title={T('Labor')} sub={T('Funktionen ein- und ausblenden')} onClick={() => go('labs')} />
-              <Row tile={<Tile color="#636366" icon="info" />} title={T('Über Chorus')} value={server.version} onClick={() => go('about')} />
-            </div>
-
-            {me.admin && <>
-              <p className="ios-caption">{T('Verwaltung')}</p>
-              <div className="ios-card">
-                <Row tile={<Tile color="#ff9500" icon="users" />} title={T('Profile')} onClick={() => go('profiles')} />
-                <Row tile={<Tile color="#5856d6" icon="server" />} title={T('Server')} value={server.version} onClick={() => go('server')} />
-              </div>
-            </>}
-
-            <div className="ios-card">
-              <button className="ios-row center danger" onClick={logout}><span className="ios-row-main"><span className="ios-title">{T('Auf diesem Gerät abmelden')}</span></span></button>
-            </div>
+            ))}
           </div>
         </div>
-
-        {anim.mounted && (
-          <div ref={pageRef} className={`ios-layer ios-page${anim.closing ? ' out' : ''}`}
-            onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-            <header className="ios-head">
-              <button className="ios-back" onClick={back}><Icon name="back" size={22} /><span>{T('Zurück')}</span></button>
-              <h2>{title}</h2>
-              <button className="icon-btn" onClick={onClose} aria-label={T('Schließen')}><Icon name="close" /></button>
+      ))}
+      <button className="sp-logout" onClick={logout}><Icon name="power" size={18} />{T('Auf diesem Gerät abmelden')}</button>
+    </nav>
+  );
+  return (
+    <div className={`settings-page${shown ? ' has-page' : ''}`} role="region" aria-label={T('Einstellungen')}>
+      {nav}
+      {shown && (
+        <div className="sp-main" ref={mainRef} key={wide ? 'main' : shown}>
+          <div className="sp-inner">
+            {(isSub || !wide) && <button className="sp-back" onClick={back}><Icon name="back" size={20} /><span>{isSub ? TITLES[parentOf(shown)] : T('Einstellungen')}</span></button>}
+            <header className="sp-header">
+              <i className="sp-bar" />
+              <h1>{title}</h1>
+              {!isSub && SUBTITLES[shown] && <p>{SUBTITLES[shown]}</p>}
             </header>
-            <div className="ios-scroll">{renderPage()}</div>
+            {renderPage()}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
