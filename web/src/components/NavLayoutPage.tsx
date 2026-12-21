@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import type { Network } from '../api';
 import { NETWORKS } from '../util';
+import { NET_LOGOS } from '../netLogos';
 import { TAB_COUNT, canHide, useNavLayout, type NavEntry } from '../navLayout';
 import { Icon } from './Icon';
 import { T } from '../i18n';
 
 /** Symbol eines Eintrags: Messenger als farbiger Buchstabe, sonst das Symbol */
 export function NavIcon({ e, size = 20 }: { e: Pick<NavEntry, 'icon'> & { net?: Network }; size?: number }) {
+  const logo = e.net && NET_LOGOS[e.net];
+  if (logo) return <svg className="nav-logo" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d={logo} /></svg>;
   if (e.net) return <span className="nav-net" style={{ background: NETWORKS[e.net].color, width: size, height: size, fontSize: size * 0.55 }}>{NETWORKS[e.net].short}</span>;
   return <Icon name={e.icon} size={size} />;
 }

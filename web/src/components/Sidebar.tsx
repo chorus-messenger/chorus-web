@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Account, Chat } from '../api';
 import type { Filter } from '../App';
 import type { NavLayout } from '../navLayout';
@@ -29,15 +29,19 @@ export function Sidebar({ layout, filter, setFilter, chats, accounts, me, home, 
   leaveSettings: (then: () => void) => void;
 }) {
   const [collapsed, setCollapsed] = useCollapsed();
+  // Heute nur hervorheben, wenn es ausdrücklich gewählt wurde (nicht dauerhaft, nur weil kein Chat offen ist)
+  const [today, setToday] = useState(false);
+  useEffect(() => { if (!home) setToday(false); }, [home]);
   const [open, setOpen] = useState(() => localStorage.getItem('inbox:navChatsOpen') !== '0');
   const toggle = () => setOpen((o) => { localStorage.setItem('inbox:navChatsOpen', o ? '0' : '1'); return !o; });
   const counts = (pred: (c: Chat) => boolean) => chats.reduce((n, c) => n + (pred(c) && !c.muted && !c.archived && !isSnoozed(c) ? c.unread : 0), 0);
   const total = counts(() => true);
   const archived = chats.filter((c) => c.archived && c.lastTs > 0).length;
   const snoozed = chats.filter((c) => isSnoozed(c)).length;
+  const todayOn = today && home && !settings && !mine;
   const inList = !filter.archived && !filter.snoozed;
   const leave = (then: () => void) => (settings ? leaveSettings(then) : then());
-  const only = (f: Partial<Filter>) => leave(() => setFilter({ nets: [], unread: false, archived: false, snoozed: false, ...f }));
+  const only = (f: Partial<Filter>) => leave(() => { setToday(false); setFilter({ nets: [], unread: false, archived: false, snoozed: false, ...f }); });
   const badState = (n: Chat['network']) => accounts.filter((a) => a.network === n).some((a) => a.status.state !== 'connected' && a.status.state !== 'connecting');
   const num = (n: number) => (n > 999 ? '999+' : String(n));
 
@@ -50,10 +54,10 @@ export function Sidebar({ layout, filter, setFilter, chats, accounts, me, home, 
       <nav className="sb-nav">
         {layout.pages.map((e) => {
           if (e.key === 'chats') {
-            const lit = inList && !settings && !open;
+            const lit = inList && !settings && !todayOn && !open;
             return (
               <div key="chats" className="sb-group">
-                <button className={`sb-item${lit ? ' on' : ''}${inList && !settings && open ? ' lit' : ''}`} onClick={() => { if (!inList || settings) { only({}); if (!open) toggle(); } else toggle(); }}
+                <button className={`sb-item${lit ? ' on' : ''}${inList && !settings && !todayOn && open ? ' lit' : ''}`} onClick={() => { if (!inList || settings) { only({}); if (!open) toggle(); } else toggle(); }}
                   title={e.label} aria-expanded={open}>
                   <span className="sb-ic"><NavIcon e={e} />{!open && total > 0 && <i className="sb-dot" />}</span>
                   <span className="sb-label">{e.label}</span>
@@ -63,7 +67,7 @@ export function Sidebar({ layout, filter, setFilter, chats, accounts, me, home, 
                 <div className={`sb-sub${open ? ' open' : ''}`} inert={!open}>
                   <div className="sb-sub-in">
                     {layout.boxes.map((b) => {
-                      const on = inList && !settings && (b.key === 'all' ? !filter.nets.length && !filter.unread : b.unread ? filter.unread && !filter.nets.length : !!b.net && filter.nets.length === 1 && filter.nets[0] === b.net && !filter.unread);
+                      const on = inList && !settings && !todayOn && (b.key === 'all' ? !filter.nets.length && !filter.unread : b.unread ? filter.unread && !filter.nets.length : !!b.net && filter.nets.length === 1 && filter.nets[0] === b.net && !filter.unread);
                       const n = b.key === 'all' ? total : b.unread ? total : b.net ? counts((c) => c.network === b.net) : 0;
                       const warn = !!b.net && badState(b.net);
                       return (
@@ -81,13 +85,13 @@ export function Sidebar({ layout, filter, setFilter, chats, accounts, me, home, 
               </div>
             );
           }
-          const on = !settings && (e.key === 'today' ? home && inList && !mine : e.key === 'mine' ? mine : e.key === 'archive' ? !!filter.archived : !!filter.snoozed);
+          const on = !settings && (e.key === 'today' ? todayOn && inList : e.key === 'mine' ? mine : e.key === 'archive' ? !!filter.archived : !!filter.snoozed);
           const n = e.key === 'archive' ? archived : e.key === 'snoozed' ? snoozed : 0;
           return (
             <button key={e.key} className={`sb-item${on ? ' on' : ''}`} title={e.label} aria-current={on ? 'page' : undefined}
               onClick={() => {
-                if (e.key === 'today') leave(() => { onHome(); if (!inList) setFilter({ ...filter, archived: false, snoozed: false }); });
-                else if (e.key === 'mine') leave(onMine);
+                if (e.key === 'today') leave(() => { setToday(true); onHome(); if (!inList) setFilter({ ...filter, archived: false, snoozed: false }); });
+                else if (e.key === 'mine') leave(() => { setToday(false); onMine(); });
                 else only(e.key === 'archive' ? { archived: true } : { snoozed: true });
               }}>
               <span className="sb-ic"><NavIcon e={e} /></span>
