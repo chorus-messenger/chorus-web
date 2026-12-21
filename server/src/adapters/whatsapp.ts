@@ -242,6 +242,7 @@ export class WhatsAppAdapter implements Adapter {
         // Absender meist als LID: auf die Telefonnummer abbilden, damit Name und Profilbild zur Person passen
         const id = key.id;
         void this.resolve(receipt.userJid).then(({ id: who, name }) => {
+          if (who && this.isMe(who)) return;
           const sec = (t: unknown) => (t ? Number(t) * 1000 : 0);
           if (receipt.receiptTimestamp) this.ev.messageUpdate('*', id, { status: 'delivered' }, { id: who, name, ts: sec(receipt.receiptTimestamp) });
           if (receipt.readTimestamp) this.ev.messageUpdate('*', id, { status: 'read' }, { id: who, name, ts: sec(receipt.readTimestamp) });
@@ -601,7 +602,14 @@ export class WhatsAppAdapter implements Adapter {
     return out.filter((m) => m.name);
   }
 
-  async personName(id: string) { return (await this.resolve(id)).name; }
+  async person(id: string, chat?: string) {
+    if (this.isMe(jidNormalizedUser(id))) return { id: 'me' };
+    let r = await this.resolve(id);
+    // Unbekannte LID: Gruppenmitglieder laden, dort steht zu jeder LID meist die Nummer
+    if (r.id?.endsWith('@lid') && chat && isJidGroup(chat)) { await this.members(chat).catch(() => {}); r = await this.resolve(id); }
+    if (r.id && this.isMe(r.id)) return { id: 'me' };
+    return { id: r.id ?? id, name: r.name };
+  }
 
   // ---------- Senden ----------
   async resolvePhone(phone: string) {

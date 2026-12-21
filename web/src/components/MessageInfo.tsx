@@ -15,6 +15,8 @@ function when(ts: number) {
 /** Lesbarer Name, wenn der Messenger keinen liefert (Nummer statt WhatsApp-JID) */
 function label(r: Receipt) {
   if (r.name) return r.name;
+  // WhatsApp-LID ist eine interne Kennung, keine Telefonnummer
+  if (r.who.endsWith('@lid')) return T('Unbekannt');
   const n = r.who.split('@')[0];
   return /^\d{6,}$/.test(n) ? '+' + n : n || T('Unbekannt');
 }
