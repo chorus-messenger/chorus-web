@@ -302,6 +302,13 @@ export class Hub {
       return known;
     }
   }
+  /** Lesebestätigungen ohne Namen (ältere WhatsApp-Einträge mit LID) beim Messenger nachschlagen */
+  async namedReceipts<R extends { who: string; name: string | null }>(chatId: string, rows: R[]): Promise<R[]> {
+    const chat = this.store.getChat(chatId);
+    const a = chat && this.adapters.get(chat.accountId);
+    if (!a?.personName || !rows.some((r) => !r.name && r.who)) return rows;
+    return Promise.all(rows.map(async (r) => (r.name || !r.who ? r : { ...r, name: (await a.personName!(r.who).catch(() => undefined)) ?? null })));
+  }
   private mentionsIn(chat: Chat, text: string) {
     if (chat.kind !== 'group' || !text.includes('@')) return undefined;
     const people = this.memberCache.get(chat.id)?.list ?? this.store.participants(chat.id);
