@@ -199,5 +199,5 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
 }
 
 export function Logo() {
-  return <img src="/icon.svg?v=4" alt="" className="logo" width={56} height={56} />;
+  return <img src="/icon.svg?v=5" alt="" className="logo" width={56} height={56} />;
 }

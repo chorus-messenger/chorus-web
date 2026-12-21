@@ -128,7 +128,7 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [server?.authed, live]);
 
-  if (!ready && !server) return <div className="splash"><img src="/icon.svg?v=4" width={64} alt="" /></div>;
+  if (!ready && !server) return <div className="splash"><img src="/icon.svg?v=5" width={64} alt="" /></div>;
   if (error && !server) return <div className="splash"><p>{error}</p></div>;
   if (!server!.authed) return <Lock state={server!} savedKey={savedKey} onDone={boot} />;
   return <Main key={gen} server={server!} live={live} snap={snap} onLocked={boot} onRefresh={() => api.state().then(setServer).catch(() => {})} />;
@@ -708,7 +708,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
               onChats={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) n.set(c.id, c); return n; })} /></Suspense>
           ) : (
           <div className="empty-chat">
-            <img src="/icon.svg?v=4" width={72} alt="" />
+            <img src="/icon.svg?v=5" width={72} alt="" />
             <h2>{T('Chorus')}</h2>
             <p>{T('Wähle links einen Chat aus.')}</p>
             {!nets.length && <button className="btn primary" onClick={() => setPanel('add')}>{T('Messenger verbinden')}</button>}
