@@ -681,7 +681,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
 }
 
 /** Chat in eigenem Fenster (nur mit Maus/Trackpad sinnvoll: Computer, iPad mit Stage Manager) */
-const canPopout = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches && window.innerWidth > 860;
+const canPopout = () => typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches && window.innerWidth >= 740;
 function popout(id: string) {
   const w = window.open(`/?solo=1#chat=${encodeURIComponent(id)}`, `chorus-${id}`, 'popup,width=460,height=780');
   w?.focus();

@@ -20,7 +20,8 @@ import { Lightbox } from './components/Lightbox';
 import { FileViewer } from './components/FileViewer';
 import { PlayerBar } from './components/PlayerBar';
 import { usePlayer } from './player';
-import { Rail, Avatar } from './components/Rail';
+import { Avatar } from './components/Rail';
+import { TabBar, type Tab } from './components/TabBar';
 import { Icon } from './components/Icon';
 import { previewOf } from './components/Message';
 import { T } from './i18n';
@@ -52,7 +53,20 @@ function keepSame<T extends { id: string }>(cur: T[] | undefined, next: T[]): T[
 const keepChats = (cur: Map<string, Chat>, cs: Chat[]) => new Map(keepSame([...cur.values()], cs).map((c) => [c.id, c]));
 
 export type Filter = { nets: Network[]; unread: boolean; archived: boolean; snoozed?: boolean };
-export type Panel = null | 'settings' | 'add' | 'new';
+export type Panel = null | 'add' | 'new';
+
+/** Einstellungen stehen in der Adresse: #settings oder #settings/<seite>, bei offenem Chat #chat=…&settings/… */
+const SETTINGS_RE = /(?:^#|&)settings(?:\/([^&]*))?/;
+/** undefined = Einstellungen zu, null = Übersicht, sonst die Seite */
+function readSettings(): string | null | undefined {
+  const m = location.hash.match(SETTINGS_RE);
+  return m ? (m[1] ? decodeURIComponent(m[1]) : null) : undefined;
+}
+function settingsHash(page?: string | null) {
+  const chat = location.hash.match(/chat=[^&]+/)?.[0];
+  return '#' + (chat ? chat + '&' : '') + 'settings' + (page ? '/' + encodeURIComponent(page) : '');
+}
+
 
 export default function App() {
   // Letzter Stand vom Gerät: sofort anzeigen, der Server-Abgleich läuft dahinter
@@ -131,7 +145,38 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   });
   const setFilter = useCallback((f: Filter) => { setFilterRaw(f); localStorage.setItem('inbox:filter', JSON.stringify({ nets: f.nets, unread: f.unread })); }, []);
   const [panel, setPanel] = useState<Panel>(null);
-  const [settingsAt, setSettingsAt] = useState<string | null>(null);
+  const [settingsPage, setSettingsPage] = useState<string | null | undefined>(readSettings);
+  const wide = useMedia('(min-width: 740px)');
+  // Handy: Tableiste unten (Chats, Heute, Meins; Einstellungen ist die Einstellungsseite)
+  const [tab, setTab] = useState<Tab>('chats');
+  // Jeder Schritt in den Einstellungen merkt seine Tiefe im Verlaufseintrag (history.state.sd): so schließt „Chats“
+  // in einem Rutsch, auch wenn zwischendurch mit der Zurück-Taste oder per Wischen zurückgegangen wurde.
+  const depth = () => (readSettings() === undefined ? 0 : Number(history.state?.sd) || 0);
+  const settingsPush = useCallback((page: string | null) => {
+    history.pushState({ sd: depth() + 1 }, '', settingsHash(page));
+    setSettingsPage(page);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const openSettings = useCallback((page?: string | null) => settingsPush(page ?? null), [settingsPush]);
+  const closeSettings = useCallback((then?: () => void) => {
+    if (readSettings() === undefined) { then?.(); return; }
+    const d = depth();
+    if (d > 0) {
+      if (then) window.addEventListener('popstate', () => setTimeout(then, 0), { once: true });
+      history.go(-d);
+    } else {
+      // Direkt mit #settings gestartet: kein Zurück innerhalb von Chorus, Adresse ersetzen
+      history.replaceState(null, '', location.pathname + location.search + location.hash.replace(SETTINGS_RE, '').replace(/^#$/, ''));
+      setSettingsPage(undefined); then?.();
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const settingsGo = useCallback((p: string, replace?: boolean) => {
+    if (replace && readSettings() !== undefined) { history.replaceState(history.state, '', settingsHash(p)); setSettingsPage(p); return; }
+    settingsPush(p);
+  }, [settingsPush]);
+  const settingsBack = useCallback(() => {
+    if (depth() > 1) history.back();
+    else { history.replaceState(history.state, '', settingsHash(null)); setSettingsPage(null); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [, setPrefsGen] = useState(0);
   useEffect(() => { const h = () => setPrefsGen((n) => n + 1); window.addEventListener('chorus:prefs', h); return () => window.removeEventListener('chorus:prefs', h); }, []);
   const [online, setOnline] = useState(true);
@@ -272,8 +317,9 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
 
   // Hash-Navigation (Zurück-Taste am Handy schließt den Chat)
   useEffect(() => {
-    const h = () => setActive(decodeURIComponent(location.hash.match(/chat=([^&]+)/)?.[1] ?? '') || null);
+    const h = () => { setActive(decodeURIComponent(location.hash.match(/chat=([^&]+)/)?.[1] ?? '') || null); setSettingsPage(readSettings()); };
     window.addEventListener('hashchange', h);
+    window.addEventListener('popstate', h);
     const sw = (ev: MessageEvent) => {
       const d = ev.data;
       if (d?.openChat) openChat(d.openChat);
@@ -297,13 +343,13 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     window.addEventListener('focus', ask);
     ask();
     return () => {
-      window.removeEventListener('hashchange', h); navigator.serviceWorker?.removeEventListener('message', sw);
+      window.removeEventListener('hashchange', h); window.removeEventListener('popstate', h); navigator.serviceWorker?.removeEventListener('message', sw);
       document.removeEventListener('visibilitychange', ask); window.removeEventListener('focus', ask);
     };
   }, []);
 
   useEffect(() => {
-    const open = (e: Event) => { setSettingsAt((e as CustomEvent).detail ?? null); setPanel('settings'); };
+    const open = (e: Event) => { const p = (e as CustomEvent).detail ?? null; if (readSettings() === undefined) openSettings(p); else if (p) settingsGo(p); };
     window.addEventListener('inbox:open-settings', open);
     return () => window.removeEventListener('inbox:open-settings', open);
   }, []);
@@ -572,11 +618,12 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
     if (e.key === 'Escape' && !e.defaultPrevented) {
       if (document.querySelector('.overlay, .msg-menu, .ai-sheet, .via-menu, .lightbox, .fileview, .ie, .ve')) return; // Menü/KI-Leiste/Bild-, Datei- und Editor-Ansicht schließen sich selbst (erst zurück zum Chat)
       if (panel) { setPanel(null); return; }
+      if (readSettings() !== undefined) { closeSettings(); return; }
       if (gallery) { setGallery(null); return; }
       if (mine) { setMine(false); return; }
       // Große Bildschirme: Esc schließt den Chat (nicht beim Schreiben im Textfeld, nicht im eigenen Fenster)
       const t = e.target as HTMLElement | null;
-      if (active && !solo && window.innerWidth > 860 && !t?.closest('input, textarea, [contenteditable]') && !document.querySelector('.msel-bar')) goHomeRef.current();
+      if (active && !solo && window.innerWidth >= 740 && !t?.closest('input, textarea, [contenteditable]') && !document.querySelector('.msel-bar')) goHomeRef.current();
     }
   };
   useEffect(() => { const h = (e: KeyboardEvent) => keysRef.current(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
@@ -590,7 +637,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   // Chat schließen und die Heute-Seite zeigen (große Bildschirme). Adresse ersetzen statt history.back():
   // Startet die App direkt in einem Chat (#chat=… in der Adresse), gibt es kein Zurück innerhalb von Chorus.
   const goHome = () => {
-    setPanel(null); setMine(false); setGallery(null);
+    setPanel(null); setMine(false); setGallery(null); setSettingsPage(undefined);
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
     setActive(null);
   };
@@ -613,13 +660,12 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const playing = !!usePlayer().track;
   const planned = usePlanned();
   return (
-    <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}${solo ? ' solo' : ''}${showSide ? ' side-on' : ''}`}>
+    <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}${solo ? ' solo' : ''}${showSide ? ' side-on' : ''} tab-${tab}${settingsPage !== undefined ? ' settings-open' : ''}`}>
       <PlayerBar chatTitle={(id) => chats.get(id)?.title ?? ''} onOpen={openChat} />
-      <Rail filter={filter} setFilter={setFilter} accounts={nets} chats={sortedChats} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} onHome={goHome} home={!chat} />
       <ChatList
         chats={sortedChats} accounts={nets} filter={filter} setFilter={setFilter} active={active} onOpen={openChat}
-        onAdd={() => setPanel('add')} onSettings={() => { setSettingsAt(null); setPanel('settings'); }} onNew={() => setPanel('new')} online={online} problems={problems}
-        onFixAccount={() => { setSettingsAt('konten'); setPanel('settings'); }} previewOf={previewOf}
+        onAdd={() => setPanel('add')} onSettings={() => openSettings(null)} onNew={() => setPanel('new')} online={online} problems={problems}
+        onFixAccount={() => openSettings('konten')} previewOf={previewOf} me={server.profile} onHome={goHome} home={!chat}
         onChats={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) n.set(c.id, c); return n; })} onRemove={removeChats}
         onOpenMessage={openAt} onMine={() => setMine(true)} loading={!chatsLoaded}
       />
@@ -649,6 +695,11 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
           )
         )}
       </main>
+      {!wide && tab === 'mine' && !chat && (
+        <Suspense fallback={null}><MineSheet asPage chats={chats} name={server.profile?.name ?? ''} onClose={() => setTab('chats')}
+          onGallery={(t) => setGallery({ title: t === 'starred' ? T('Gemerkt') : T('Medien, Dateien & Links'), tab: t })}
+          onOpenChat={(id) => openChat(id)} onOpenPlanned={openPlanned} /></Suspense>
+      )}
       {showSide && chat && (
         <div className="pane-side">
           <Suspense fallback={null}><SidePanel key={chat.id} chat={chat} linked={linkedIds.map((id) => chats.get(id)!).filter(Boolean)} messages={merged} planned={planned}
@@ -698,7 +749,17 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
           if (m) void openAt(m); else openChat(p.chatId);
         }} />}</Suspense>
       <Suspense fallback={null}>{gallery && <Gallery key={gallery.tab ?? 'media'} tab={gallery.tab} chatIds={gallery.ids} title={gallery.title} chats={chats} onClose={() => setGallery(null)} onOpen={(m) => void openAt(m)} />}</Suspense>
-      <Suspense fallback={null}>{panel === 'settings' && <Settings initial={settingsAt} server={server} accounts={nets} onOpenChat={(id) => { setPanel(null); openChat(id); }} onClose={() => setPanel(null)} onAdd={() => setPanel('add')} onLocked={onLocked} onProfileChanged={onRefresh} onReload={reload} />}</Suspense>
+      <Suspense fallback={null}>{settingsPage !== undefined && <Settings page={settingsPage} wide={wide} onGo={settingsGo} onBack={settingsBack}
+        server={server} accounts={nets} onOpenChat={(id) => closeSettings(() => openChat(id))} onClose={() => closeSettings()} onAdd={() => setPanel('add')}
+        onLocked={onLocked} onProfileChanged={onRefresh} onReload={reload} />}</Suspense>
+      {!wide && !solo && (!chat || settingsPage !== undefined) && (
+        <TabBar tab={settingsPage !== undefined ? 'settings' : tab} unread={unreadTotal}
+          onTab={(t) => {
+            if (t === 'settings') { if (settingsPage === undefined) openSettings(null); else if (settingsPage) closeSettings(() => openSettings(null)); return; }
+            const go = () => { setTab(t); if (t === 'chats') document.querySelector('.chats')?.scrollTo({ top: 0, behavior: 'smooth' }); };
+            if (settingsPage !== undefined) closeSettings(go); else go();
+          }} />
+      )}
     </div>
   );
 }

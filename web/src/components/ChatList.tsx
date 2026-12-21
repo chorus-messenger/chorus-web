@@ -17,8 +17,10 @@ import { usePlanned } from '../plannedState';
 import { handoffFiles } from '../handoff';
 import { previewOf } from './Message';
 
-export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine, loading }: {
+export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine, loading, me, onHome, home }: {
   onOpenMessage: (m: Message) => void; onMine: () => void; loading?: boolean;
+  /** Eigenes Profil: Bild oben links öffnet die Einstellungen (große Bildschirme, am Handy über die Tableiste) */
+  me?: { name: string; avatar?: string | null } | null; onHome: () => void; home: boolean;
   chats: Chat[]; accounts: Account[]; filter: Filter; setFilter: (f: Filter) => void; active: string | null;
   onOpen: (id: string) => void; onAdd: () => void; onSettings: () => void; onNew: () => void; online: boolean; problems: Account[];
   onFixAccount: () => void; previewOf: (m: Message) => string; onChats: (cs: Chat[]) => void; onRemove: (ids: string[]) => void;
@@ -157,7 +159,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
   const peekTimer = useRef(0);
   const rowPeek = useCallback((id: string | null, el?: HTMLElement) => {
     clearTimeout(peekTimer.current);
-    if (!id || !el || live.current.sel || !matchMedia('(hover: hover) and (min-width: 861px)').matches) { setPeek(null); return; }
+    if (!id || !el || live.current.sel || !matchMedia('(hover: hover) and (min-width: 740px)').matches) { setPeek(null); return; }
     peekTimer.current = window.setTimeout(() => {
       const r = el.getBoundingClientRect();
       setPeek({ id, top: Math.max(8, Math.min(r.top, window.innerHeight - 372)), left: r.right + 10 });
@@ -220,6 +222,8 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
     return () => ro.disconnect();
   });
 
+  // Ungelesene je Messenger an den Filtern (früher an der linken Leiste)
+  const netUnread = (n: Network) => chats.reduce((k, c) => k + (c.network === n && !c.muted && !c.archived ? c.unread : 0), 0);
   return (
     <section className="pane-list">
       <div className="list-scroll" ref={scrollRef}>
@@ -239,15 +243,18 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
             <><button className="icon-btn" onClick={() => setFilter({ ...filter, snoozed: false })} aria-label={T('Zurück')}><Icon name="back" /></button><h1>{T('Zurückgestellt')}</h1></>
           ) : filter.archived ? (
             <><button className="icon-btn" onClick={() => setFilter({ ...filter, archived: false })} aria-label={T('Zurück')}><Icon name="back" /></button><h1>{T('Archiv')}</h1></>
-          ) : <h1>{T('Chats')}</h1>}
+          ) : <>
+            {me && <button className="me-btn desk-only" onClick={onSettings} title={T('Einstellungen')} aria-label={T('Einstellungen')}><Avatar name={me.name} src={me.avatar} size={34} /></button>}
+            <h1>{T('Chats')}</h1>
+          </>}
           {!(sender && !q) && <div className="row">
-            <button className="icon-btn" onClick={onMine} title={T('Meins: Gemerktes, Erinnerungen, Geplantes, Notizen, Medien')} aria-label={T('Meins')}><Icon name="star" /></button>
+            {!home && <button className="icon-btn desk-only" onClick={onHome} title={T('Heute (Esc)')} aria-label={T('Heute')}><Icon name="home" /></button>}
+            <button className="icon-btn desk-only" onClick={onMine} title={T('Meins: Gemerktes, Erinnerungen, Geplantes, Notizen, Medien')} aria-label={T('Meins')}><Icon name="star" /></button>
             <button className={`icon-btn ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label="Filter" aria-pressed={showFilters}><Icon name="filter" /></button>
             <button className="icon-btn" onClick={() => setSel(new Set())} title={T('Auswählen')} aria-label={T('Auswählen')}><Icon name="select" /></button>
             {!filter.archived && !filter.snoozed && snoozedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, snoozed: true })} title={T('Zurückgestellt ({0})', snoozedCount)} aria-label={T('Zurückgestellt')}><Icon name="alarm" /></button>}
             {!filter.archived && archivedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, archived: true })} title={T('Archiv ({0})', archivedCount)} aria-label={T('Archiv')}><Icon name="archive" /></button>}
             <button className={`btn small primary new-btn ${newCompact ? 'compact' : ''}`} onClick={onNew} title={T('Neue Nachricht')} aria-label={T('Neue Nachricht')}><Icon name="edit" size={16} /><span className="new-btn-label">{T('Neue Nachricht')}</span></button>
-            <button className="icon-btn mobile-only" onClick={onSettings} title={T('Einstellungen')} aria-label={T('Einstellungen')}><Icon name="settings" /></button>
           </div>}
         </header>
       )}
@@ -280,6 +287,7 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
         {nets.map((n) => (
           <button key={n} className={`pill ${filter.nets.includes(n) ? 'on' : ''}`} onClick={() => toggleNet(n)} aria-pressed={filter.nets.includes(n)}>
             <span className="dot" style={{ background: NETWORKS[n].color }} />{NETWORKS[n].name}
+            {netUnread(n) > 0 && <span className="pill-count">{netUnread(n)}</span>}
           </button>
         ))}
       </div>}

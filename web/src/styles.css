@@ -146,7 +146,7 @@ input, textarea { font: inherit; color: inherit; }
 .recovery-code { font: 600 20px/1.5 ui-monospace, Menlo, monospace; letter-spacing: 1px; text-align: center; padding: 16px; background: var(--bg-2); border: 1.5px dashed var(--line); border-radius: 14px; word-break: break-all; }
 
 /* ---------- Grundlayout ---------- */
-.app { height: var(--vvh, 100dvh); display: grid; grid-template-columns: 68px minmax(300px, 380px) 1fr; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.app { height: var(--vvh, 100dvh); display: grid; grid-template-columns: minmax(300px, 380px) 1fr; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .pane-list, .pane-chat { min-height: 0; }
 .rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; padding-top: calc(16px + var(--safe-t) - var(--head-cut)); background: var(--bg-2); border-right: 1px solid var(--line); }
 .rail-spacer { flex: 1; }
@@ -393,7 +393,7 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 .toggle small { color: var(--ink-3); }
 
 /* ---------- Handy (Signal-artig: Liste ODER Chat, vollflächig) ---------- */
-@media (max-width: 860px) {
+@media (max-width: 739px) {
   .app { grid-template-columns: 1fr; }
   .rail { display: none; }
   .mobile-only { display: inline-grid; }
@@ -422,8 +422,8 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
   .modal-body.newchat .chats { max-height: none; }
   .att-img, .att-video { max-width: 72vw; }
 }
-@media (min-width: 861px) and (max-width: 1100px) {
-  .app { grid-template-columns: 68px 320px 1fr; }
+@media (min-width: 740px) and (max-width: 1100px) {
+  .app { grid-template-columns: minmax(280px, 330px) 1fr; }
 }
 @media print { .lock-card > *:not(.recovery-code):not(h1) { display: none; } }
 
@@ -526,7 +526,7 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 .newchat .chats { padding: 0; max-height: 60vh; }
 .newchat-phone { display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--bg-2); font-size: 14px; }
 .newchat-phone select { width: auto; }
-@media (max-width: 860px) { .ai-panel { max-height: 72vh; } .new-btn { display: none; } .pane-list .chats { padding-bottom: 90px; } }
+@media (max-width: 739px) { .ai-panel { max-height: 72vh; } .new-btn { display: none; } .pane-list .chats { padding-bottom: 90px; } }
 
 /* Zwei-Faktor */
 .tfa { width: 100%; }
@@ -540,20 +540,25 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 .otp-input { font: 600 20px/1 ui-monospace, Menlo, monospace; letter-spacing: 4px; text-align: center; }
 .otp-input::placeholder { font: 400 16px/1 inherit; font-family: inherit; letter-spacing: 0; }
 
-/* Handy: kein Zoom beim Tippen (iOS zoomt bei Schrift unter 16px), Seite an sichtbaren Bereich gebunden */
-@media (max-width: 860px) {
-  input, textarea, select, .composer textarea, .ai-input textarea, .input.small { font-size: 16px; }
-  html, body { overflow: hidden; }
-  .app { position: fixed; left: 0; right: 0; top: var(--vvt, 0); }
-  html.kbd { --safe-b: 0px; }
-  /* gleitet mit der Tastatur (ähnliche Kurve wie iOS) */
-  html.vv-ready .app { transition: height .32s cubic-bezier(.23,1,.32,1); }
-  html.vv-ready .composer-wrap { transition: padding-bottom .32s cubic-bezier(.23,1,.32,1); }
+/* Touch-Geräte (iPhone UND iPad, jede Breite): kein Zoom beim Tippen (iOS zoomt bei Schrift unter 16px),
+   App an den sichtbaren Bereich gebunden (main.tsx setzt --vvh/--vvt). Bis 2026-12-21 galt das nur bis 860 px Breite,
+   das iPad quer wurde deshalb von Safari mit der Tastatur verschoben. */
+html.touch input, html.touch textarea, html.touch select, html.touch .composer textarea, html.touch .ai-input textarea, html.touch .input.small { font-size: 16px; }
+html.touch .app { position: fixed; left: 0; right: 0; top: var(--vvt, 0); }
+html.touch.kbd { --safe-b: 0px; }
+/* gleitet mit der Tastatur (ähnliche Kurve wie iOS) */
+html.touch.vv-ready .app, html.touch.vv-ready .settings-page { transition: height .32s cubic-bezier(.23,1,.32,1); }
+html.touch.vv-ready .composer-wrap { transition: padding-bottom .32s cubic-bezier(.23,1,.32,1); }
+html.touch.kbd .composer-wrap { padding-bottom: 6px; }
+/* Fenster folgen ebenfalls dem sichtbaren Bereich, sonst schiebt die Tastatur sie aus dem Bild */
+html.touch .modal-bg { bottom: auto; top: var(--vvt, 0); height: var(--vvh, 100dvh); }
+html.touch .modal { max-height: calc(var(--vvh, 100dvh) - 32px); }
+@media (max-width: 739px) {
   /* auf dem Handy ist nie ein Chat "ausgewählt" (die Liste ist ja nur zu sehen, wenn keiner offen ist) */
   .chat-item.on:not(.selected) { background: none; }
   .chat-item:focus { outline: none; }
-  html.kbd .composer-wrap { padding-bottom: 6px; }
   .msg-menu { width: auto; }
+  html.touch .modal { max-height: calc(var(--vvh, 100dvh) - max(6dvh, var(--safe-t) + 10px)); }
 }
 /* Langes Drücken auf eine Nachricht öffnet das Menü und markiert keinen Text */
 @media (hover: none) {
@@ -593,7 +598,7 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 .ai-sheet.out { animation: sink-out .22s var(--ease-in) both; }
 .ai-sheet .ai-panel { border-top: 0; background: var(--bg); padding: 10px 14px 14px; max-height: min(62vh, 560px); }
 .chat-dock.ai-on .composer-wrap { border-top-color: transparent; }
-@media (min-width: 861px) { .ai-sheet { left: 16px; right: 16px; max-width: 760px; margin: 0 auto; } }
+@media (min-width: 740px) { .ai-sheet { left: 16px; right: 16px; max-width: 760px; margin: 0 auto; } }
 .ai-panel > :not(.ai-head) { animation: fade-in .25s var(--ease-out) both; }
 
 /* Kontextmenü */
@@ -610,12 +615,12 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 /* Dialoge */
 .modal-bg { animation: fade-in .22s var(--ease-out) both; }
 .modal { animation: pop-in .3s var(--ease-out) both; }
-@media (max-width: 860px) { .modal { animation: sheet-in .36s var(--ease-out) both; } }
+@media (max-width: 739px) { .modal { animation: sheet-in .36s var(--ease-out) both; } }
 .menu { animation: pop-in .18s var(--ease-out) both; transform-origin: 100% 0; }
 
 /* Chatwechsel */
 .chat-view { animation: fade-in .2s var(--ease-out) both; }
-@media (max-width: 860px) { .app.has-chat .pane-chat .chat-view { animation: slide-in .3s var(--ease-out) both; } }
+@media (max-width: 739px) { .app.has-chat .pane-chat .chat-view { animation: slide-in .3s var(--ease-out) both; } }
 
 /* Kleine Rückmeldungen */
 .icon-btn, .btn, .send-btn, .seg-mini button, .ai-tabs button { transition: background-color .18s ease, color .18s ease, transform .18s var(--ease-out), opacity .18s ease; }
@@ -672,7 +677,7 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 .menu-catcher { position: fixed; inset: 0; z-index: 30; background: transparent; }
 .menu-wrap .menu { z-index: 31; }
 .messages-inner { display: flex; flex-direction: column; gap: 3px; }
-@media (max-width: 860px) { .messages-inner { gap: 4px; } }
+@media (max-width: 739px) { .messages-inner { gap: 4px; } }
 
 /* Bildansicht */
 .lightbox { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; animation: fadeIn .2s var(--ease-out); touch-action: none; }
@@ -711,7 +716,7 @@ button.st.failed { all: unset; display: inline-flex; color: #fca5a5; cursor: poi
 /* Ziehen zum Aktualisieren */
 
 /* Eingabe: beim Tippen auf dem Handy Knöpfe einklappen */
-@media (max-width: 860px) {
+@media (max-width: 739px) {
   .composer .tool { transition: max-width .22s var(--ease-out), opacity .18s, margin .22s var(--ease-out), padding .22s var(--ease-out); max-width: 44px; overflow: hidden; }
   .composer.compact .tool { max-width: 0; opacity: 0; margin: 0 -6px 0 0; pointer-events: none; }
   .composer .tool { flex-shrink: 0; min-width: 0; }
@@ -819,7 +824,7 @@ html.bubbles-net .chat-view[data-net="demo"] { --bubble-out: var(--bubble-demo);
 .ios-icon.xl { width: 72px; height: 72px; border-radius: 18px; } .ios-icon.xl b { font-size: 32px; }
 .ios-hero { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 8px 0 22px; }
 .ios-hero h3 { margin: 6px 0 0; font-size: 22px; }
-@media (max-width: 860px) { .ios-settings { height: 94dvh; } }
+@media (max-width: 739px) { .ios-settings { height: 94dvh; } }
 
 /* ---------- Anhang-Vorschau ---------- */
 .file-thumb { position: relative; width: 68px; height: 68px; flex: none; animation: swipe-pop .25s var(--ease-out) both; }
@@ -1337,7 +1342,7 @@ html.shape-compact .day + .msg.first { margin-top: 0; }
 html.shape-compact .messages { gap: 1px; }
 html.shape-compact .day { margin: 10px 0 6px; }
 html.shape-compact .look-preview .pv { padding: 4px 10px; font-size: 13px; border-radius: 12px; }
-@media (max-width: 860px) { html.shape-compact .msg { max-width: 86%; } }
+@media (max-width: 739px) { html.shape-compact .msg { max-width: 86%; } }
 
 /* Chat-Design pro Chat (Chat-Menü → Chat-Design) */
 html .chat-view.own-bg { background: var(--chat-bg-own); }
@@ -1609,7 +1614,7 @@ html.font-scaled .day-float { font-size: calc(12px * var(--font-scale)); }
 .msel-acts button:disabled { opacity: .35; }
 .msel-acts button.danger { color: var(--danger); }
 @media (hover: hover) { .msel-acts button:not(:disabled):hover { background: var(--bg-3); } }
-@media (min-width: 861px) { .msel-acts button { flex-direction: row; gap: 6px; font-size: 13px; } }
+@media (min-width: 740px) { .msel-acts button { flex-direction: row; gap: 6px; font-size: 13px; } }
 .list-peek { position: fixed; z-index: 60; width: 340px; max-height: 360px; overflow: hidden; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; animation: pop-in .16s var(--ease-out) both; transform-origin: 0 20px; }
 .list-peek h4 { margin: 0 0 2px; font-size: 13px; color: var(--ink-3); font-weight: 600; }
 .peek-msg { font-size: 13.5px; line-height: 1.35; padding: 6px 10px; border-radius: 12px; background: var(--bg-2); max-width: 88%; align-self: flex-start; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
@@ -1634,7 +1639,7 @@ html.font-scaled .day-float { font-size: calc(12px * var(--font-scale)); }
 @media (min-width: 1100px) {
   .side-toggle { display: inline-grid; }
   .side-toggle.on { color: var(--accent); }
-  .app.side-on { grid-template-columns: 68px minmax(280px, 340px) minmax(0, 1fr) clamp(260px, 22vw, 330px); }
+  .app.side-on { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr) clamp(260px, 22vw, 330px); }
   .app.side-on .pane-side { display: block; min-height: 0; min-width: 0; border-left: 1px solid var(--line); background: var(--bg); }
   /* Übersetzung neben dem Original statt darunter */
   .msg:has(.tr-pair) { max-width: min(86%, 880px); }
@@ -1912,3 +1917,209 @@ html.shape-cloud .chat-glass-top { box-shadow: 0 1px 0 var(--line); }
 html.shape-cloud .list-scroll > .list-head::after { display: block; }
 /* Unter deckendem Kopf kein Auslauf des Streifens nötig (lag sonst als Schleier über Seitenleiste/Liste) */
 #status-strip::after { display: none !important; }
+
+/* ===== „Standard“ wie Photon und Intersphere (2026-12-21) =====
+   Baut auf „Wolke“ auf (html.shape-cloud ist mit gesetzt). Ruhiger Grund #f3f4f9 mit leisem Schein der App-Farbe oben,
+   weiße Flächen mit feiner Linie und weichem Schatten, Überschriften fett und eng, Versalien-Labels, Akzentknöpfe im
+   Verlauf. Dunkel: flache, tiefe Fläche ohne Schein (der Schein zeigte sich unter dem deckenden iOS-Streifen als Band). */
+html.theme-sphere {
+  --cloud-bg: #f3f4f9; --cloud-in: #ffffff; --cloud-mix: 14%; --cloud-base: #ffffff; --cloud-out-ink: #0f172a;
+  --ink: #0f172a; --ink-2: #5b6478; --ink-3: #8a93a6;
+  --line: rgba(15, 23, 42, .08); --line-strong: rgba(15, 23, 42, .14);
+  --surface-2: #f6f7fb;
+  --cloud-lift: 0 0 0 1px var(--line), 0 1px 2px rgba(15, 23, 42, .04), 0 8px 24px -12px rgba(15, 23, 42, .12);
+  --cloud-shadow: 0 0 0 1px rgba(15, 23, 42, .06), 0 1px 2px rgba(15, 23, 42, .04);
+  --shadow: 0 0 0 1px var(--line), 0 24px 60px -24px rgba(15, 23, 42, .3);
+  --glow: radial-gradient(900px 520px at 12% -8%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
+          radial-gradient(700px 480px at 100% 0%, color-mix(in srgb, #0ea5e9 12%, transparent), transparent 60%);
+  /* Akzent-Verlauf: von einem Nachbarton (etwas kühler) zur App-Farbe, dunkel genug für weiße Schrift */
+  --grad: var(--brand);
+  --radius: 22px;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
+}
+@supports (color: oklch(from red l c h)) {
+  html.theme-sphere { --grad: linear-gradient(135deg, oklch(from var(--brand) calc(l - .04) c calc(h - 32)), var(--brand)); }
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-sphere {
+    --cloud-bg: #0a0d18; --cloud-in: #131726; --cloud-mix: 30%; --cloud-base: #131726; --cloud-out-ink: #eef1f8;
+    --ink: #eef1f8; --ink-2: #9aa3b8; --ink-3: #6b7489;
+    --line: rgba(255, 255, 255, .07); --line-strong: rgba(255, 255, 255, .13);
+    --surface-2: #181d2e;
+    --cloud-lift: 0 0 0 1px var(--line), 0 10px 30px -14px rgba(0, 0, 0, .6);
+    --cloud-shadow: 0 0 0 1px rgba(255, 255, 255, .05);
+    --shadow: 0 0 0 1px var(--line), 0 30px 80px -30px rgba(0, 0, 0, .8);
+    --glow: none;
+  }
+}
+html.theme-sphere body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; }
+html.theme-sphere body, html.theme-sphere .app { background: var(--glow, none), var(--cloud-bg); background-attachment: fixed; }
+/* Spalten: Liste als ruhige weiße Fläche mit Linie (wie die Mail-Liste in Photon), Chat auf dem Grund */
+html.theme-sphere .pane-list { background: var(--cloud-in); box-shadow: 1px 0 0 var(--line); position: relative; z-index: 1; }
+html.theme-sphere .pane-chat, html.theme-sphere .app.side-on .pane-side { background: transparent; }
+html.theme-sphere:not(.has-chat-bg) .chat-view:not(.own-bg) { background: transparent; }
+html.theme-sphere .app.side-on .pane-side { box-shadow: -1px 0 0 var(--line); }
+html.theme-sphere .list-scroll > .list-head { background: var(--cloud-in); }
+html.theme-sphere .chat-glass-top { background: var(--cloud-bg); }
+html.theme-sphere .chats { padding: 0 8px; }
+html.theme-sphere .chat-item { border-radius: 16px; box-shadow: none; }
+html.theme-sphere .swipe-fg { background: var(--cloud-in); }
+@media (hover: hover) { html.theme-sphere .chat-item:hover { background: var(--surface-2); } }
+html.theme-sphere .chat-item.on, html.theme-sphere .chat-item.selected { background: var(--accent-soft); box-shadow: none; }
+html.theme-sphere .chat-item .avatar { box-shadow: none; }
+html.theme-sphere .search { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); border-radius: 14px; height: 42px; }
+html.theme-sphere .pill { background: var(--cloud-in); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); }
+html.theme-sphere .pill.on { background: var(--grad); color: #fff; box-shadow: 0 6px 16px -8px var(--brand); }
+html.theme-sphere .tip { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+/* Typo */
+html.theme-sphere .list-head h1, html.theme-sphere .today-head h1 { font-family: var(--font-display); font-weight: 800; letter-spacing: -.03em; }
+html.theme-sphere .list-head h1 { font-size: 28px; }
+html.theme-sphere .chat-title { font-weight: 650; }
+html.theme-sphere .ios-head h2 { font-weight: 700; letter-spacing: -.01em; }
+html.theme-sphere .ios-caption, html.theme-sphere .via-menu-head { font-size: 12px; font-weight: 700; letter-spacing: .1em; color: var(--ink-3); }
+html.theme-sphere .ios-hero h3 { font-weight: 800; letter-spacing: -.02em; }
+/* Karten: Linie + weicher Schatten, große Radien */
+html.theme-sphere .ios-settings { --ios-bg: var(--cloud-bg); --ios-card: var(--cloud-in); --ios-sep: var(--line); }
+html.theme-sphere .ios-card, html.theme-sphere .side-sec { border-radius: 24px; box-shadow: var(--cloud-lift); }
+html.theme-sphere .today-card { border-radius: 24px; padding: 18px 20px; box-shadow: var(--cloud-lift); background: var(--cloud-in); }
+html.theme-sphere .menu, html.theme-sphere .att-menu, html.theme-sphere .composer-emoji, html.theme-sphere .via-menu, html.theme-sphere .msg-menu { border-radius: 20px; box-shadow: var(--shadow); }
+html.theme-sphere .modal { border-radius: 28px; }
+html.theme-sphere .modal-bg { background: rgba(10, 13, 24, .32); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.theme-sphere .ios-icon { border-radius: 8px; box-shadow: none; }
+/* Knöpfe */
+html.theme-sphere .btn { border-radius: 12px; }
+html.theme-sphere .btn:not(.primary):not(.ghost) { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+html.theme-sphere .send-btn, html.theme-sphere .fab, html.theme-sphere .btn.primary, html.theme-sphere .new-btn {
+  background: var(--grad); color: #fff; box-shadow: 0 8px 24px -10px var(--brand); }
+html.theme-sphere .send-btn.mic { color: #fff; }
+html.theme-sphere .fab { border-radius: 50%; }
+html.theme-sphere .badge:not(.muted), html.theme-sphere .rail-badge { box-shadow: none; }
+/* Chat: fremde Blasen weiß mit feiner Linie, eigene zart in der App-Farbe */
+html.theme-sphere .bubble { border-radius: 20px; }
+html.theme-sphere .msg.in .bubble { box-shadow: var(--cloud-shadow); border-bottom-left-radius: 6px; }
+html.theme-sphere .msg.out .bubble { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bubble-out) 14%, transparent); border-bottom-right-radius: 6px; }
+html.theme-sphere .chat-view > .chat-dock { background: color-mix(in srgb, var(--cloud-bg) 70%, transparent); }
+html.theme-sphere .composer textarea { background: var(--cloud-in); box-shadow: var(--cloud-shadow); }
+html.theme-sphere .composer > .icon-btn:not(.send-btn) { background: var(--cloud-in); box-shadow: var(--cloud-shadow); }
+html.theme-sphere .day span, html.theme-sphere .day-float, html.theme-sphere .new-sep span, html.theme-sphere .to-bottom { box-shadow: var(--cloud-shadow); }
+/* Heute-Seite wie in Intersphere: Datum als Versalien-Label, große Begrüßung, Name in der App-Farbe */
+html.theme-sphere .today-date { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 10px; }
+html.theme-sphere .today-head h1 { font-size: clamp(34px, 5.5vw, 48px); line-height: 1.04; margin-bottom: 28px; }
+html.theme-sphere .today-br { display: inline; }
+html.theme-sphere .today-name { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+html.theme-sphere .today-card h3 { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+html.theme-sphere .today-card h3 .icon { box-sizing: content-box; padding: 6px; border-radius: 8px; color: #fff; background: var(--grad); }
+html.theme-sphere .today-grid { gap: 16px; }
+.shape-tile.sphere { background: #f3f4f9; }
+.shape-tile.sphere i.a { border-radius: 12px; background: color-mix(in srgb, var(--bubble-out) 16%, #fff); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bubble-out) 20%, transparent); }
+.shape-tile.sphere i.b { border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px rgba(15,23,42,.08); }
+
+/* ===== Kopf der Chatliste: eigenes Profilbild öffnet die Einstellungen (ersetzt die linke Leiste) ===== */
+.desk-only { display: inline-grid; }
+@media (max-width: 739px) { .desk-only { display: none !important; } }
+.me-btn { display: inline-grid; place-items: center; border-radius: 50%; margin-right: 10px; flex: none; }
+.me-btn .avatar { box-shadow: 0 0 0 2px var(--cloud-in, var(--bg)), 0 0 0 3px var(--line); }
+@media (hover: hover) { .me-btn:hover .avatar { box-shadow: 0 0 0 2px var(--cloud-in, var(--bg)), 0 0 0 4px var(--accent); } }
+.list-head > .me-btn + h1 { margin-right: auto; }
+.pill-count { margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--unread, #ff3b30); color: #fff; }
+.pill.on .pill-count { background: rgba(255,255,255,.28); }
+
+/* ===== Einstellungen als eigene Seite (2026-12-21, wie Photon/Intersphere, ohne App-Seitenleiste) ===== */
+.settings-page { position: fixed; left: 0; right: 0; top: 0; height: var(--vvh, 100dvh); z-index: 30; display: grid; grid-template-columns: 300px minmax(0, 1fr);
+  background: var(--glow, none), var(--cloud-bg, var(--bg-2)); background-attachment: fixed; color: var(--ink); animation: fade-in .18s var(--ease-out, ease-out) both; }
+html.touch .settings-page { top: var(--vvt, 0); }
+.sp-nav { overflow-y: auto; overflow-x: hidden; min-width: 0; overscroll-behavior: contain; padding: calc(24px + var(--safe-t) - var(--head-cut)) 16px calc(24px + var(--safe-b)); display: flex; flex-direction: column; gap: 4px; }
+.sp-nav-head { padding: 0 8px 14px; }
+.sp-nav-head h1 { margin: 6px 0 0; font-family: var(--font-display, inherit); font-size: 28px; font-weight: 800; letter-spacing: -.03em; }
+.sp-back { display: inline-flex; align-items: center; gap: 2px; margin-left: -6px; color: var(--accent); font-size: 15px; font-weight: 600; padding: 4px 6px 4px 0; }
+.sp-me { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 16px; text-align: left; margin-bottom: 6px; }
+.sp-me > span:not(.avatar) { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.sp-me b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-me small { color: var(--ink-3); font-size: 12.5px; }
+.sp-me > .icon:last-child, .sp-me > svg:last-child { color: var(--ink-3); }
+@media (hover: hover) { .sp-me:hover, .sp-item:hover:not(.on) { background: color-mix(in srgb, var(--ink) 5%, transparent); } }
+.sp-group { margin-top: 14px; }
+.sp-label { margin: 0 0 8px; padding: 0 12px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+.sp-items { display: grid; gap: 2px; }
+.sp-item { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border-radius: 12px; text-align: left; color: var(--ink-2); transition: background .15s; }
+.sp-item.on { background: var(--accent-soft); color: var(--ink); }
+.sp-item .ios-icon { width: 28px; height: 28px; border-radius: 8px; }
+.sp-item .ios-icon svg, .sp-item .ios-icon .icon { width: 16px; height: 16px; }
+.sp-item-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-item .state, .sp-val { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.sp-item .state.connected { color: var(--ok); }
+.sp-item > .icon:last-child, .sp-item > svg:last-child { display: none; color: var(--ink-3); }
+.sp-logout { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 22px 4px 0; height: 46px; border-radius: 14px; color: var(--danger); font-weight: 600; font-size: 14.5px; }
+@media (hover: hover) { .sp-logout:hover { background: color-mix(in srgb, var(--danger) 8%, transparent); } }
+.sp-main { overflow-y: auto; overscroll-behavior: contain; min-width: 0; }
+.sp-inner { max-width: 720px; padding: calc(40px + var(--safe-t) - var(--head-cut)) clamp(20px, 4vw, 56px) calc(48px + var(--safe-b)); animation: fade-up .28s var(--ease-out, ease-out) both; }
+.sp-inner > .sp-back { margin-bottom: 10px; }
+.sp-header { margin: 0 0 26px; }
+.sp-bar { display: block; width: 28px; height: 4px; border-radius: 4px; background: var(--grad, var(--accent)); margin-bottom: 12px; }
+.sp-header h1 { margin: 0; font-family: var(--font-display, inherit); font-size: clamp(30px, 4vw, 40px); line-height: 1.05; font-weight: 800; letter-spacing: -.035em; }
+.sp-header p { margin: 8px 0 0; color: var(--ink-2); font-size: 14.5px; }
+@keyframes fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Inhalte der Seiten (bisherige iOS-Karten) im neuen Look */
+.settings-page { --ios-bg: var(--cloud-bg, var(--bg-2)); --ios-card: var(--cloud-in, var(--bg)); --ios-sep: var(--line); }
+.settings-page .ios-card { background: var(--ios-card); border-radius: 24px; box-shadow: var(--cloud-lift, 0 0 0 1px var(--line)); margin-bottom: 26px; }
+.settings-page .ios-caption { margin-left: 4px; font-size: 12px; font-weight: 700; letter-spacing: .1em; color: var(--ink-3); }
+.settings-page .ios-foot { margin-left: 4px; margin-right: 4px; }
+.settings-page .ios-row { min-height: 52px; }
+.settings-page .ios-card.pad { padding: 18px 20px; }
+/* Handy: Übersicht ODER Unterseite, volle Fläche, Tableiste bleibt unten */
+@media (max-width: 739px) {
+  .settings-page { grid-template-columns: 1fr; height: calc(var(--vvh, 100dvh) - var(--tabbar-h)); }
+  html.kbd .settings-page { height: var(--vvh, 100dvh); }
+  .settings-page.has-page .sp-nav { display: none; }
+  .sp-nav { padding: calc(14px + var(--safe-t) - var(--head-cut)) 16px 28px; gap: 0; }
+  .sp-nav-head { padding: 0 4px 16px; }
+  .sp-nav-head .sp-back { display: none; }
+  .sp-nav-head h1 { font-size: 32px; margin: 0; }
+  .sp-me { background: var(--cloud-in, var(--bg)); box-shadow: var(--cloud-lift, 0 0 0 1px var(--line)); border-radius: 24px; padding: 14px 16px; margin-bottom: 8px; }
+  .sp-me b { font-size: 18px; }
+  .sp-group { margin-top: 18px; }
+  .sp-label { padding: 0 4px; }
+  .sp-items { gap: 0; background: var(--cloud-in, var(--bg)); box-shadow: var(--cloud-lift, 0 0 0 1px var(--line)); border-radius: 24px; overflow: hidden; }
+  .sp-item { height: 56px; border-radius: 0; padding: 0 16px; color: var(--ink); }
+  .sp-item + .sp-item { box-shadow: inset 0 1px 0 var(--line); }
+  .sp-item.on { background: none; }
+  .sp-item:active { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  .sp-item > .icon:last-child, .sp-item > svg:last-child { display: block; }
+  .sp-logout { background: var(--cloud-in, var(--bg)); box-shadow: var(--cloud-lift, 0 0 0 1px var(--line)); border-radius: 24px; height: 56px; margin: 22px 0 0; }
+  .sp-inner { padding: calc(10px + var(--safe-t) - var(--head-cut)) 16px 32px; }
+  .sp-header h1 { font-size: 32px; }
+}
+
+/* ===== Tableiste am Handy (wie Photon) ===== */
+:root { --tabbar-h: 0px; }
+@media (max-width: 739px) {
+  :root { --tabbar-h: calc(56px + var(--safe-b)); }
+  html.kbd { --tabbar-h: 0px; }
+  .app:not(.has-chat):not(.solo) { padding-bottom: var(--tabbar-h); }
+  .app.has-chat { padding-bottom: 0; }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; height: var(--tabbar-h); padding: 0 6px var(--safe-b); display: grid; grid-template-columns: repeat(4, 1fr);
+    background: color-mix(in srgb, var(--cloud-in, var(--bg)) 86%, transparent); -webkit-backdrop-filter: saturate(160%) blur(20px); backdrop-filter: saturate(160%) blur(20px);
+    box-shadow: 0 -1px 0 var(--line); }
+  html.kbd .tabbar { display: none; }
+  .tab-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--ink-3); font-size: 11px; font-weight: 600; transition: transform .18s var(--ease-out, ease-out); }
+  .tab-btn:active { transform: scale(.94); }
+  .tab-btn.on { color: var(--accent); }
+  .tab-ic { position: relative; display: grid; place-items: center; }
+  .tab-badge { position: absolute; top: -5px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--unread, #ff3b30); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--cloud-in, var(--bg)); }
+  .fab { bottom: 18px; }
+  /* Heute und Meins als eigene Tabs: statt der Liste */
+  .app.tab-today:not(.has-chat) .pane-list, .app.tab-mine:not(.has-chat) .pane-list { display: none; }
+  .app.tab-today:not(.has-chat) .pane-chat { display: block; }
+  .today { padding: calc(18px + var(--safe-t) - var(--head-cut)) 18px 28px; }
+}
+.tab-page { grid-area: 1 / 1; min-height: 0; display: flex; flex-direction: column; }
+.tab-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: calc(14px + var(--safe-t) - var(--head-cut)) 16px 28px; }
+.tab-scroll .ios-card { background: var(--cloud-in, var(--bg)); border-radius: 24px; box-shadow: var(--cloud-lift, 0 0 0 1px var(--line)); --ios-sep: var(--line); }
+.tab-scroll .sp-header h1 { font-size: 32px; }
+/* Schmale Listen-Spalte (iPad hochkant, kleine Fenster): Kopf enger, damit alle Knöpfe passen */
+@media (min-width: 740px) and (max-width: 1100px) {
+  .list-head { padding-left: 12px; padding-right: 10px; }
+  .list-head > .row .icon-btn { width: 34px; height: 34px; }
+  .list-head > .me-btn { margin-right: 8px; }
+  html.theme-sphere .list-head h1 { font-size: 24px; }
+}
