@@ -303,11 +303,26 @@ export class Hub {
     }
   }
   /** Lesebestätigungen ohne Namen (ältere WhatsApp-Einträge mit LID) beim Messenger nachschlagen */
-  async namedReceipts<R extends { who: string; name: string | null }>(chatId: string, rows: R[]): Promise<R[]> {
+  /** Lesebestätigungen aufbereiten: ältere WhatsApp-Einträge kamen unter der LID statt der Nummer. Dann Namen
+   *  nachschlagen, doppelte Einträge derselben Person (LID + Nummer) zusammenlegen und mich selbst weglassen */
+  async namedReceipts<R extends { who: string; name: string | null; deliveredAt: number | null; readAt: number | null; playedAt: number | null }>(chatId: string, rows: R[]): Promise<R[]> {
     const chat = this.store.getChat(chatId);
     const a = chat && this.adapters.get(chat.accountId);
-    if (!a?.personName || !rows.some((r) => !r.name && r.who)) return rows;
-    return Promise.all(rows.map(async (r) => (r.name || !r.who ? r : { ...r, name: (await a.personName!(r.who).catch(() => undefined)) ?? null })));
+    if (!chat || !a?.person || !rows.some((r) => r.who.endsWith('@lid') || (!r.name && r.who))) return rows;
+    const mapped = await Promise.all(rows.map(async (r) => {
+      if (!r.who || (r.name && !r.who.endsWith('@lid'))) return r;
+      const p = await a.person!(r.who, chat.remoteId).catch(() => null);
+      return p ? { ...r, who: p.id, name: r.name ?? p.name ?? null } : r;
+    }));
+    const min = (x: number | null, y: number | null) => (x == null ? y : y == null ? x : Math.min(x, y));
+    const by = new Map<string, R>();
+    for (const r of mapped) {
+      if (r.who === 'me') continue;
+      const o = by.get(r.who);
+      if (!o) { by.set(r.who, r); continue; }
+      by.set(r.who, { ...o, name: o.name ?? r.name, deliveredAt: min(o.deliveredAt, r.deliveredAt), readAt: min(o.readAt, r.readAt), playedAt: min(o.playedAt, r.playedAt) });
+    }
+    return [...by.values()].sort((x, y) => (x.readAt ?? x.deliveredAt ?? 0) - (y.readAt ?? y.deliveredAt ?? 0));
   }
   private mentionsIn(chat: Chat, text: string) {
     if (chat.kind !== 'group' || !text.includes('@')) return undefined;
