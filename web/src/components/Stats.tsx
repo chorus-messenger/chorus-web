@@ -169,7 +169,7 @@ async function drawRecap(st: Stats, me: string, names: boolean): Promise<Blob | 
   glow.addColorStop(0, 'rgba(255,255,255,.28)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = glow; g.fillRect(0, 0, W, H);
 
-  const icon = await new Promise<HTMLImageElement | null>((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = '/icon.svg?v=4'; });
+  const icon = await new Promise<HTMLImageElement | null>((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = '/icon.svg?v=5'; });
   if (icon) { g.save(); roundRect(g, 80, 80, 96, 96, 22); g.clip(); g.drawImage(icon, 80, 80, 96, 96); g.restore(); }
   g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
   g.font = F(600, 40); g.fillText('Chorus', 200, 125);

@@ -1,13 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient>
-<filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#172554" flood-opacity=".28"/></filter></defs><rect width="512" height="512" rx="112" fill="url(#bg)"/>
-<g transform="translate(256 256) scale(1) translate(-256 -280)">
-  <g fill="#bfdbfe">
-    <rect x="78" y="104" width="262" height="196" rx="78"/>
-    <path d="M112 262 L104 352 L188 290 Z" stroke="#bfdbfe" stroke-width="10" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Chorus icon "Facettenblase": a speech bubble cut into six facets, one voice each. -->
+  <rect width="512" height="512" rx="116" fill="#0B1B3F"/>
+  <g transform="translate(12 6)">
+  <polygon points="256.0,238.0 256.0,86.0 387.6,162.0" fill="#93C5FD" stroke="#93C5FD" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256.0,238.0 387.6,162.0 387.6,314.0" fill="#60A5FA" stroke="#60A5FA" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256.0,238.0 387.6,314.0 256.0,390.0" fill="#3B82F6" stroke="#3B82F6" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256.0,238.0 256.0,390.0 206.0,361.1 118.4,426.0 124.4,314.0" fill="#2563EB" stroke="#2563EB" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256.0,238.0 124.4,314.0 124.4,162.0" fill="#1D4ED8" stroke="#1D4ED8" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256.0,238.0 124.4,162.0 256.0,86.0" fill="#BFDBFE" stroke="#BFDBFE" stroke-width="1.5" stroke-linejoin="round"/>
   </g>
-  <g fill="#ffffff" filter="url(#sh)">
-    <rect x="166" y="196" width="272" height="204" rx="82"/>
-    <path d="M394 360 L412 448 L322 388 Z" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
-  </g>
-  <g fill="#2563eb"><circle cx="248" cy="298" r="17"/><circle cx="302" cy="298" r="17"/><circle cx="356" cy="298" r="17"/></g>
-</g></svg>
+</svg>

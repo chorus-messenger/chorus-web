@@ -48,7 +48,7 @@ export function Sidebar({ layout, filter, setFilter, chats, accounts, me, home, 
   return (
     <aside className="sidebar" aria-label={T('Bereiche')}>
       <div className="sb-head">
-        <img src="/icon.svg?v=4" alt="" className="sb-logo" />
+        <img src="/icon.svg?v=5" alt="" className="sb-logo" />
         <span className="sb-name">Chorus</span>
       </div>
       <nav className="sb-nav">
