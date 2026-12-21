@@ -6,6 +6,7 @@ import { applyAccent, applyBubbles, applyChatBg, applyShape } from './bubbles';
 import { T } from './i18n';
 import { applyFont } from './prefs';
 import { preloadSnapshot } from './snapshot';
+import './strip';
 applyAccent();
 applyFont();
 applyBubbles();

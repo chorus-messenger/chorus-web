@@ -17,6 +17,7 @@ import { AdminSection } from './AdminSection';
 import { PushSection } from './PushSection';
 import { WatchSection } from './WatchSettings';
 import { Avatar } from './Rail';
+import { NavLayoutPage } from './NavLayoutPage';
 import { loadAccent } from '../bubbles';
 import { T, LANGS, lang, langChoice, locale, setLangChoice } from '../i18n';
 import { GifSetup } from './GifPicker';
@@ -28,10 +29,10 @@ const STATE_TEXT: Record<Account['status']['state'], string> = {
   connected: T('Verbunden'), connecting: T('Verbinde …'), disconnected: T('Getrennt'), need_input: T('Anmeldung offen'), qr: T('QR-Code scannen'), error: T('Fehler'),
 };
 
-type Page = 'me' | 'konten' | 'lang' | 'ai' | 'push' | 'watch' | 'look' | 'gif' | 'security' | 'labs' | 'profiles' | 'server' | 'about' | `acc:${string}` | `conn:${ConnKind}`;
+type Page = 'me' | 'konten' | 'nav' | 'lang' | 'ai' | 'push' | 'watch' | 'look' | 'gif' | 'security' | 'labs' | 'profiles' | 'server' | 'about' | `acc:${string}` | `conn:${ConnKind}`;
 
 const TITLES: Record<string, string> = {
-  me: T('Mein Profil'), konten: T('Konten & Dienste'), lang: T('Sprache'), ai: T('KI-Assistent'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Aussehen'), gif: T('GIFs'),
+  me: T('Mein Profil'), konten: T('Konten & Dienste'), lang: T('Sprache'), ai: T('KI-Assistent'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Aussehen'), nav: T('Seitenleiste & Tableiste'), gif: T('GIFs'),
   security: T('Sicherheit & Daten'), labs: T('Labor'), profiles: T('Profile'), server: T('Server'), about: T('Über Chorus'),
 };
 
@@ -63,6 +64,7 @@ function navGroups(admin: boolean): { title: string; items: NavItem[] }[] {
       { id: 'me', title: T('Mein Profil'), icon: 'user', color: '#2563eb' },
       { id: 'konten', title: T('Konten & Dienste'), icon: 'key', color: '#17a673' },
       { id: 'look', title: T('Aussehen'), icon: 'palette', color: '#0ea5e9' },
+      { id: 'nav', title: T('Seitenleiste & Tableiste'), icon: 'select', color: '#0f172a' },
       { id: 'lang', title: T('Sprache'), icon: 'globe', color: '#4f46e5' },
       { id: 'push', title: T('Benachrichtigungen'), icon: 'bell', color: '#e5484d' },
       { id: 'ai', title: T('KI-Assistent'), icon: 'sparkle', color: '#9333ea' },
@@ -83,6 +85,7 @@ const SUBTITLES: Partial<Record<string, string>> = {
   me: T('Name und Profilbild, so sehen dich andere in Chorus.'),
   konten: T('Messenger, Nextcloud, KI und weitere Zugänge.'),
   look: T('App-Farbe, Blasen, Hintergrund und Schrift.'),
+  nav: T('Reihenfolge und Auswahl, auf allen Geräten gleich.'),
   lang: T('Sprache der Oberfläche.'),
   push: T('Mitteilungen auf diesem Gerät.'),
   ai: T('Zusammenfassungen, Antwortvorschläge, Transkription.'),
@@ -94,7 +97,9 @@ const SUBTITLES: Partial<Record<string, string>> = {
 
 /** Einstellungen als eigene Seite (kein Fenster mehr). Groß: Navigation links, Inhalt rechts. Handy: Liste → Unterseite.
  *  Die Seite steht in der Adresse (#settings/…), so funktionieren Zurück-Taste und iOS-Zurückwischen. */
-export function Settings({ server, accounts, page: rawPage, wide, onGo, onBack, onClose, onAdd, onLocked, onProfileChanged, onReload }: {
+export function Settings({ server, accounts, page: rawPage, wide, onGo, onBack, onClose, onAdd, onLocked, onProfileChanged, onReload, more, onMore }: {
+  /** Handy: Bereiche, die nicht in die Tableiste passen („Mehr“) */
+  more?: { key: string; icon: string; label: string }[]; onMore?: (key: string) => void;
   page: string | null; wide: boolean; onGo: (p: string, replace?: boolean) => void; onBack: () => void;
   server: ServerState; accounts: Account[]; onOpenChat: (id: string) => void; onClose: () => void; onAdd: () => void; onLocked: () => void; onProfileChanged: () => void; onReload: () => Promise<void>;
 }) {
@@ -177,6 +182,7 @@ export function Settings({ server, accounts, page: rawPage, wide, onGo, onBack, 
       case 'ai': return <AiSettingsSection />;
       case 'push': return <div className="ios-card pad"><PushSection /></div>;
       case 'watch': return <WatchSection />;
+      case 'nav': return <NavLayoutPage nets={[...new Set(accounts.map((a) => a.network))]} />;
       case 'look': return <BubbleSection nets={[...new Set(accounts.map((a) => a.network))]} />;
       case 'profiles': return <div className="ios-card pad"><ProfilesSection key={`${me.name}:${me.avatar}`} server={server} onRenamed={onProfileChanged} /></div>;
       case 'server': return <div className="ios-card pad"><AdminSection /></div>;
@@ -243,6 +249,20 @@ export function Settings({ server, accounts, page: rawPage, wide, onGo, onBack, 
         <span><b>{me.name}</b><small>{me.admin ? T('Admin · ') : ''}{T('Profilbild und Name')}</small></span>
         <Icon name="chevron" size={18} />
       </button>
+      {!wide && !!more?.length && (
+        <div className="sp-group">
+          <p className="sp-label">{T('Mehr')}</p>
+          <div className="sp-items">
+            {more.map((it) => (
+              <button key={it.key} className="sp-item" onClick={() => onMore?.(it.key)}>
+                <Tile color="var(--accent)" icon={it.icon} />
+                <span className="sp-item-title">{it.label}</span>
+                <Icon name="chevron" size={18} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {groups.map((g) => (
         <div key={g.title} className="sp-group">
           <p className="sp-label">{g.title}</p>

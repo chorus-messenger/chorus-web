@@ -17,12 +17,10 @@ import { usePlanned } from '../plannedState';
 import { handoffFiles } from '../handoff';
 import { previewOf } from './Message';
 
-export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onSettings, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, onMine, loading, me, onHome, home }: {
-  onOpenMessage: (m: Message) => void; onMine: () => void; loading?: boolean;
-  /** Eigenes Profil: Bild oben links öffnet die Einstellungen (große Bildschirme, am Handy über die Tableiste) */
-  me?: { name: string; avatar?: string | null } | null; onHome: () => void; home: boolean;
+export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, onAdd, onNew, online, problems, onFixAccount, onChats, onRemove, onOpenMessage, loading }: {
+  onOpenMessage: (m: Message) => void; loading?: boolean;
   chats: Chat[]; accounts: Account[]; filter: Filter; setFilter: (f: Filter) => void; active: string | null;
-  onOpen: (id: string) => void; onAdd: () => void; onSettings: () => void; onNew: () => void; online: boolean; problems: Account[];
+  onOpen: (id: string) => void; onAdd: () => void; onNew: () => void; online: boolean; problems: Account[];
   onFixAccount: () => void; previewOf: (m: Message) => string; onChats: (cs: Chat[]) => void; onRemove: (ids: string[]) => void;
 }) {
   const [q, setQ] = useState('');
@@ -244,16 +242,13 @@ export function ChatList({ chats, accounts, filter, setFilter, active, onOpen, o
           ) : filter.archived ? (
             <><button className="icon-btn" onClick={() => setFilter({ ...filter, archived: false })} aria-label={T('Zurück')}><Icon name="back" /></button><h1>{T('Archiv')}</h1></>
           ) : <>
-            {me && <button className="me-btn desk-only" onClick={onSettings} title={T('Einstellungen')} aria-label={T('Einstellungen')}><Avatar name={me.name} src={me.avatar} size={34} /></button>}
-            <h1>{T('Chats')}</h1>
+            <h1>{filter.nets.length === 1 && !filter.unread ? NETWORKS[filter.nets[0]].name : filter.unread && !filter.nets.length ? T('Ungelesen') : T('Chats')}</h1>
           </>}
           {!(sender && !q) && <div className="row">
-            {!home && <button className="icon-btn desk-only" onClick={onHome} title={T('Heute (Esc)')} aria-label={T('Heute')}><Icon name="home" /></button>}
-            <button className="icon-btn desk-only" onClick={onMine} title={T('Meins: Gemerktes, Erinnerungen, Geplantes, Notizen, Medien')} aria-label={T('Meins')}><Icon name="star" /></button>
-            <button className={`icon-btn ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label="Filter" aria-pressed={showFilters}><Icon name="filter" /></button>
+            <button className={`icon-btn phone-only ${filterActive ? 'on' : ''} ${filterActive && !showFilters ? 'badge' : ''}`} onClick={toggleFilters} title={showFilters ? T('Filter ausblenden') : T('Filter einblenden')} aria-label="Filter" aria-pressed={showFilters}><Icon name="filter" /></button>
             <button className="icon-btn" onClick={() => setSel(new Set())} title={T('Auswählen')} aria-label={T('Auswählen')}><Icon name="select" /></button>
-            {!filter.archived && !filter.snoozed && snoozedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, snoozed: true })} title={T('Zurückgestellt ({0})', snoozedCount)} aria-label={T('Zurückgestellt')}><Icon name="alarm" /></button>}
-            {!filter.archived && archivedCount > 0 && <button className="icon-btn" onClick={() => setFilter({ ...filter, archived: true })} title={T('Archiv ({0})', archivedCount)} aria-label={T('Archiv')}><Icon name="archive" /></button>}
+            {!filter.archived && !filter.snoozed && snoozedCount > 0 && <button className="icon-btn phone-only" onClick={() => setFilter({ ...filter, snoozed: true })} title={T('Zurückgestellt ({0})', snoozedCount)} aria-label={T('Zurückgestellt')}><Icon name="alarm" /></button>}
+            {!filter.archived && archivedCount > 0 && <button className="icon-btn phone-only" onClick={() => setFilter({ ...filter, archived: true })} title={T('Archiv ({0})', archivedCount)} aria-label={T('Archiv')}><Icon name="archive" /></button>}
             <button className={`btn small primary new-btn ${newCompact ? 'compact' : ''}`} onClick={onNew} title={T('Neue Nachricht')} aria-label={T('Neue Nachricht')}><Icon name="edit" size={16} /><span className="new-btn-label">{T('Neue Nachricht')}</span></button>
           </div>}
         </header>

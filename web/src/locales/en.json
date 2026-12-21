@@ -1434,5 +1434,20 @@
  "Face ID, Zwei-Faktor, Passwort und Sicherung.": "Face ID, two-factor, password and backup.",
  "Gemerktes, Erinnerungen, Geplantes und Notizen": "Saved, reminders, scheduled and notes",
  "Wie Photon und Intersphere: ruhiger heller Grund, weiße Karten mit feiner Linie, kräftige Überschriften – in der ganzen App": "Like Photon and Intersphere: calm light background, white cards with a fine line, bold headings – across the app",
- "Zarter Farbverlauf im Hintergrund, weiße Karten mit großen Radien, kräftige Überschriften – in der ganzen App": "Soft gradient background, white cards with large radii, bold headings – across the app"
+ "Zarter Farbverlauf im Hintergrund, weiße Karten mit großen Radien, kräftige Überschriften – in der ganzen App": "Soft gradient background, white cards with large radii, bold headings – across the app",
+ "Einklappen": "Collapse",
+ "Aufklappen": "Expand",
+ "Seitenleiste aufklappen": "Expand sidebar",
+ "Seitenleiste einklappen": "Collapse sidebar",
+ "Seitenleiste & Tableiste": "Sidebar & tab bar",
+ "Tableiste": "Tab bar",
+ "Nach oben": "Move up",
+ "Nach unten": "Move down",
+ "Immer sichtbar": "Always visible",
+ "Reihenfolge und Auswahl, auf allen Geräten gleich.": "Order and selection, the same on all devices.",
+ "VORSCHAU TABLEISTE (IPHONE)": "TAB BAR PREVIEW (IPHONE)",
+ "BEREICHE": "SECTIONS",
+ "UNTER „CHATS“": "UNDER “CHATS”",
+ "Die ersten {0} sichtbaren Bereiche stehen am iPhone unten in der Tableiste, dazu „Mehr“ mit den übrigen Bereichen und den Einstellungen. Am iPad und Computer stehen alle in der Seitenleiste.": "On iPhone the first {0} visible sections sit in the tab bar at the bottom, plus “More” with the remaining sections and the settings. On iPad and computer all of them are in the sidebar.",
+ "Alle Chats, Ungelesen und jeder Messenger einzeln, wie die Postfächer in Photon. Am iPhone über die Filter in der Chatliste.": "All chats, unread and each messenger on its own, like the mailboxes in Photon. On iPhone use the filters in the chat list."
 }

@@ -1,27 +1,27 @@
 import { Icon } from './Icon';
+import { NavIcon } from './NavLayoutPage';
+import type { NavLayout, PageKey } from '../navLayout';
 import { T } from '../i18n';
 
 export type Tab = 'chats' | 'today' | 'mine';
 
-/** Tableiste unten am Handy (wie Photon und Intersphere): Chats, Heute, Meins, Einstellungen */
-export function TabBar({ tab, unread, onTab }: { tab: Tab | 'settings'; unread: number; onTab: (t: Tab | 'settings') => void }) {
-  const items: { id: Tab | 'settings'; icon: string; label: string }[] = [
-    { id: 'chats', icon: 'chat', label: T('Chats') },
-    { id: 'today', icon: 'home', label: T('Heute') },
-    { id: 'mine', icon: 'star', label: T('Meins') },
-    { id: 'settings', icon: 'settings', label: T('Einstellungen') },
-  ];
+/** Tableiste unten am Handy (wie Photon): die ersten vier Bereiche aus Einstellungen → Seitenleiste & Tableiste, dazu „Mehr“ */
+export function TabBar({ layout, current, unread, onTab }: { layout: NavLayout; current: PageKey | 'more'; unread: number; onTab: (t: PageKey | 'more') => void }) {
   return (
     <nav className="tabbar" aria-label={T('Bereiche')}>
-      {items.map((it) => (
-        <button key={it.id} className={`tab-btn${tab === it.id ? ' on' : ''}`} onClick={() => onTab(it.id)} aria-current={tab === it.id ? 'page' : undefined}>
+      {layout.tabs.map((it) => (
+        <button key={it.key} className={`tab-btn${current === it.key ? ' on' : ''}`} onClick={() => onTab(it.key)} aria-current={current === it.key ? 'page' : undefined}>
           <span className="tab-ic">
-            <Icon name={it.icon} size={24} />
-            {it.id === 'chats' && unread > 0 && <span className="tab-badge">{unread > 99 ? '99+' : unread}</span>}
+            <NavIcon e={it} size={24} />
+            {it.key === 'chats' && unread > 0 && <span className="tab-badge">{unread > 99 ? '99+' : unread}</span>}
           </span>
           <span className="tab-label">{it.label}</span>
         </button>
       ))}
+      <button className={`tab-btn${current === 'more' ? ' on' : ''}`} onClick={() => onTab('more')} aria-current={current === 'more' ? 'page' : undefined}>
+        <span className="tab-ic"><Icon name="more" size={24} /></span>
+        <span className="tab-label">{T('Mehr')}</span>
+      </button>
     </nav>
   );
 }
