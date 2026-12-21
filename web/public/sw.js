@@ -93,7 +93,7 @@ self.addEventListener('push', (e) => {
     const img = d.image && !ios ? loadImage(d.image) : Promise.resolve(undefined);
     return img.then((image) => self.registration.showNotification(d.title || 'Chorus', {
       body: d.body || '', tag: d.tag || d.chatId || undefined, renotify: true, image,
-      data: { chatId: d.chatId || null, msgId: d.msgId || null }, icon: '/icon-192.png?v=4', badge: '/icon-192.png?v=4',
+      data: { chatId: d.chatId || null, msgId: d.msgId || null }, icon: '/icon-192.png?v=5', badge: '/icon-192.png?v=5',
     })).then(() => Promise.all([tidy(d), badge(d)])).then(() => {
       // App ist offen (iOS zeigt trotzdem immer eine Mitteilung): Die App zeigt ihren eigenen Hinweis und räumt die Mitteilung weg
       for (const c of cs) c.postMessage({ type: 'pushed', chatId: d.chatId || null, msgId: d.msgId || null, tag: d.tag || null });
