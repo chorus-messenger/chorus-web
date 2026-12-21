@@ -61,6 +61,8 @@ const P: Record<string, string> = {
   pen: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
   marker: 'M9 11l-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4',
   arrow: 'M5 19L19 5M9 5h10v10',
+  panelclose: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 3v18M16 15l-3-3 3-3',
+  panelopen: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 3v18M14 9l3 3-3 3',
   square: 'M5 5h14v14H5z',
   circle: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
   text: 'M5 6V4h14v2M12 4v16M9 20h6',
