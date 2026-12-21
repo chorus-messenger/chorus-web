@@ -103,7 +103,7 @@ export function Sidebar({ layout, filter, setFilter, chats, accounts, me, home, 
       </nav>
       <div className="sb-foot">
         <button className="sb-item sb-collapse" onClick={() => setCollapsed(!collapsed)} title={collapsed ? T('Seitenleiste aufklappen') : T('Seitenleiste einklappen')}>
-          <span className="sb-ic"><Icon name="select" size={20} /></span>
+          <span className="sb-ic"><Icon name={collapsed ? 'panelopen' : 'panelclose'} size={20} /></span>
           <span className="sb-label">{collapsed ? T('Aufklappen') : T('Einklappen')}</span>
         </button>
         <button className={`sb-item${settings ? ' on' : ''}`} onClick={onSettings} title={T('Einstellungen')}>
