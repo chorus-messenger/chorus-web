@@ -10,7 +10,7 @@ import { applyAccent, applyBubbles, applyChatBg, applyShape } from './bubbles';
 const SYNCED = [
   'inbox:accent', 'inbox:bubbles', 'inbox:bubbleShape', 'inbox:chatbg', 'inbox:chatbgImg', 'inbox:chatThemes',
   'inbox:haptics', 'inbox:linkPreviews', 'inbox:sendAnim', 'inbox:emoji-tone', 'inbox:recent-emoji', 'inbox:lang',
-  'inbox:labs', 'inbox:font', 'inbox:filter', 'inbox:showFilters', 'inbox:tips',
+  'inbox:labs', 'inbox:font', 'inbox:filter', 'inbox:showFilters', 'inbox:tips', 'inbox:nav',
 ];
 const synced = (k: string) => SYNCED.includes(k) || k.startsWith('inbox:fx:');
 const LOCAL = 'inbox:prefsLocal';

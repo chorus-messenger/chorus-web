@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { haptic } from '../haptics';
 import { saveAttachment, TARGET_LABEL, targetsFor, useStorage } from '../storageState';
 import { openSaveAs } from './NextcloudBrowser';
@@ -159,14 +160,22 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
   useLayoutEffect(() => {
     const box = menuBox.current, m = menu ?? menuShown;
     if (!box || !m) return;
-    const vv = window.visualViewport;
-    const vw = vv?.width ?? window.innerWidth, vh = vv?.height ?? window.innerHeight, oy = vv?.offsetTop ?? 0, ox = vv?.offsetLeft ?? 0;
-    box.style.maxHeight = `${vh - 16}px`;
-    if (window.innerWidth < 640) return; // unten als Blatt, nur Höhe begrenzen
-    // offsetWidth/-Height statt getBoundingClientRect: die Einblend-Animation skaliert, das würde zu klein messen
-    const w = box.offsetWidth, h = box.offsetHeight;
-    box.style.left = `${Math.max(ox + 8, Math.min(m.x, ox + vw - w - 8))}px`;
-    box.style.top = `${Math.max(oy + 8, Math.min(m.y, oy + vh - h - 8))}px`;
+    const place = () => {
+      const vv = window.visualViewport;
+      const vw = vv?.width ?? window.innerWidth, vh = vv?.height ?? window.innerHeight, oy = vv?.offsetTop ?? 0, ox = vv?.offsetLeft ?? 0;
+      box.style.maxHeight = `${vh - 16}px`;
+      if (window.innerWidth < 640) return; // unten als Blatt, nur Höhe begrenzen
+      // offsetWidth/-Height statt getBoundingClientRect: die Einblend-Animation skaliert, das würde zu klein messen
+      const w = box.offsetWidth, h = box.offsetHeight;
+      box.style.left = `${Math.max(ox + 8, Math.min(m.x, ox + vw - w - 8))}px`;
+      box.style.top = `${Math.max(oy + 8, Math.min(m.y, oy + vh - h - 8))}px`;
+    };
+    place();
+    // Die Emoji-Auswahl lädt ihre Liste erst nach dem Öffnen und wird dann größer: neu einpassen (Mac: ragte unten/rechts heraus)
+    const ro = new ResizeObserver(place);
+    ro.observe(box);
+    window.addEventListener('resize', place);
+    return () => { ro.disconnect(); window.removeEventListener('resize', place); };
   }, [menu, menuShown, menuAnim.mounted]); // das Menü erscheint erst einen Durchgang nach menu (menuShown/useExit)
   useEffect(() => { if (menu) setMenuShown(menu); }, [menu]);
   useEffect(() => {
@@ -607,7 +616,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
           onSent={() => { setReplyTo(null); setEditing(null); }} onError={flash} />}
       </div>
 
-      {menuAnim.mounted && menuShown && ((menu => (
+      {menuAnim.mounted && menuShown && ((menu => createPortal(
         <div className={`overlay ${menuAnim.closing ? 'out' : ''}`} onClick={() => setMenu(null)}>
           <div className="msg-menu" ref={menuBox} style={menuPos(menu)} onClick={(e) => e.stopPropagation()}>
             {menu.m.status === 'failed' && menu.m.fromMe ? (
@@ -660,7 +669,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
               </div>
             </>)}
           </div>
-        </div>
+        </div>, document.body
       ))(menu ?? menuShown))}
       {snoozeAsk && <WhenPicker title={T('Zurückstellen')} confirm={T('Zurückstellen')} hint={T('Der Chat verschwindet aus der Liste und taucht zur gewählten Zeit oben wieder auf. Du bekommst dann eine Mitteilung.')}
         onClose={() => setSnoozeAsk(false)}

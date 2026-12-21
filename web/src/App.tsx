@@ -22,6 +22,8 @@ import { PlayerBar } from './components/PlayerBar';
 import { usePlayer } from './player';
 import { Avatar } from './components/Rail';
 import { TabBar, type Tab } from './components/TabBar';
+import { Sidebar } from './components/Sidebar';
+import { useNavLayout, type PageKey } from './navLayout';
 import { Icon } from './components/Icon';
 import { previewOf } from './components/Message';
 import { T } from './i18n';
@@ -632,6 +634,21 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const account = chat ? accounts.find((a) => a.id === chat.accountId) : undefined;
   // „Notizen an mich“ ist intern ein eigenes Konto: in Listen, Filtern und Einstellungen nicht als Messenger zeigen
   const nets = useMemo(() => accounts.filter((a) => a.network !== 'notes'), [accounts]);
+  const networks = useMemo(() => [...new Set(nets.map((a) => a.network))], [nets]);
+  const layout = useNavLayout(networks);
+  // Handy: einen Bereich aus der Tableiste oder unter „Mehr“ öffnen
+  const goPage = (k: PageKey) => {
+    const run = () => {
+      if (k === 'archive' || k === 'snoozed') { setTab('chats'); setFilter({ ...filter, archived: k === 'archive', snoozed: k === 'snoozed' }); return; }
+      if (k === 'chats') {
+        if (filter.archived || filter.snoozed) setFilter({ ...filter, archived: false, snoozed: false });
+        else if (tab === 'chats') document.querySelector('.chats')?.closest('.list-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      setTab(k);
+    };
+    if (settingsPage !== undefined) closeSettings(run); else run();
+  };
+  const tabCurrent: PageKey | 'more' = settingsPage !== undefined ? 'more' : tab === 'chats' ? (filter.archived ? 'archive' : filter.snoozed ? 'snoozed' : 'chats') : tab;
   const problems = nets.filter((a) => a.status.state !== 'connected' && a.status.state !== 'connecting');
 
   // Chat schließen und die Heute-Seite zeigen (große Bildschirme). Adresse ersetzen statt history.back():
@@ -661,13 +678,17 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const planned = usePlanned();
   return (
     <div className={`app ${chat ? 'has-chat' : ''} ${playing ? 'with-player' : ''}${solo ? ' solo' : ''}${showSide ? ' side-on' : ''} tab-${tab}${settingsPage !== undefined ? ' settings-open' : ''}`}>
+      {wide && !solo && <Sidebar layout={layout} filter={filter} setFilter={setFilter} chats={sortedChats} accounts={nets} me={server.profile}
+        home={!chat} mine={mine} settings={settingsPage !== undefined}
+        onHome={goHome} onMine={() => setMine(true)} onSettings={() => (settingsPage === undefined ? openSettings(null) : settingsGo('me', true))}
+        onProfile={() => (settingsPage === undefined ? openSettings('me') : settingsGo('me', true))} leaveSettings={(then) => closeSettings(then)} />}
       <PlayerBar chatTitle={(id) => chats.get(id)?.title ?? ''} onOpen={openChat} />
       <ChatList
         chats={sortedChats} accounts={nets} filter={filter} setFilter={setFilter} active={active} onOpen={openChat}
-        onAdd={() => setPanel('add')} onSettings={() => openSettings(null)} onNew={() => setPanel('new')} online={online} problems={problems}
-        onFixAccount={() => openSettings('konten')} previewOf={previewOf} me={server.profile} onHome={goHome} home={!chat}
+        onAdd={() => setPanel('add')} onNew={() => setPanel('new')} online={online} problems={problems}
+        onFixAccount={() => openSettings('konten')} previewOf={previewOf}
         onChats={(cs) => setChats((m) => { const n = new Map(m); for (const c of cs) n.set(c.id, c); return n; })} onRemove={removeChats}
-        onOpenMessage={openAt} onMine={() => setMine(true)} loading={!chatsLoaded}
+        onOpenMessage={openAt} loading={!chatsLoaded}
       />
       <main className="pane-chat">
         {chat ? (
@@ -751,13 +772,13 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       <Suspense fallback={null}>{gallery && <Gallery key={gallery.tab ?? 'media'} tab={gallery.tab} chatIds={gallery.ids} title={gallery.title} chats={chats} onClose={() => setGallery(null)} onOpen={(m) => void openAt(m)} />}</Suspense>
       <Suspense fallback={null}>{settingsPage !== undefined && <Settings page={settingsPage} wide={wide} onGo={settingsGo} onBack={settingsBack}
         server={server} accounts={nets} onOpenChat={(id) => closeSettings(() => openChat(id))} onClose={() => closeSettings()} onAdd={() => setPanel('add')}
-        onLocked={onLocked} onProfileChanged={onRefresh} onReload={reload} />}</Suspense>
+        onLocked={onLocked} onProfileChanged={onRefresh} onReload={reload}
+        more={layout.more} onMore={(k) => goPage(k as PageKey)} />}</Suspense>
       {!wide && !solo && (!chat || settingsPage !== undefined) && (
-        <TabBar tab={settingsPage !== undefined ? 'settings' : tab} unread={unreadTotal}
+        <TabBar layout={layout} current={tabCurrent} unread={unreadTotal}
           onTab={(t) => {
-            if (t === 'settings') { if (settingsPage === undefined) openSettings(null); else if (settingsPage) closeSettings(() => openSettings(null)); return; }
-            const go = () => { setTab(t); if (t === 'chats') document.querySelector('.chats')?.scrollTo({ top: 0, behavior: 'smooth' }); };
-            if (settingsPage !== undefined) closeSettings(go); else go();
+            if (t === 'more') { if (settingsPage === undefined) openSettings(null); else if (settingsPage) closeSettings(() => openSettings(null)); return; }
+            goPage(t);
           }} />
       )}
     </div>
