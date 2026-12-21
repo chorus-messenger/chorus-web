@@ -2229,3 +2229,5 @@ html.touch .settings-page { top: var(--vvt, 0); }
 .nav-edit + .ios-foot { margin: -12px 4px 26px; line-height: 1.45; }
 /* Reaktion mit allen Emojis: Menü so breit wie die Auswahl (sonst ragten Reiter und Raster rechts heraus) */
 @media (min-width: 640px) { .msg-menu:has(.emoji-picker) { width: 380px; overflow-x: hidden; } }
+.nav-logo { flex: none; display: block; }
+.nav-edit-ic .nav-logo { color: var(--ink-2); }
