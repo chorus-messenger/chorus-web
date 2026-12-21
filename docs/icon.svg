@@ -1,12 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- Chorus icon "Facettenblase": a speech bubble cut into six facets, one voice each. -->
-  <rect width="512" height="512" rx="116" fill="#0B1B3F"/>
-  <g transform="translate(12 6)">
-  <polygon points="256.0,238.0 256.0,86.0 387.6,162.0" fill="#93C5FD" stroke="#93C5FD" stroke-width="1.5" stroke-linejoin="round"/>
-  <polygon points="256.0,238.0 387.6,162.0 387.6,314.0" fill="#60A5FA" stroke="#60A5FA" stroke-width="1.5" stroke-linejoin="round"/>
-  <polygon points="256.0,238.0 387.6,314.0 256.0,390.0" fill="#3B82F6" stroke="#3B82F6" stroke-width="1.5" stroke-linejoin="round"/>
-  <polygon points="256.0,238.0 256.0,390.0 206.0,361.1 118.4,426.0 124.4,314.0" fill="#2563EB" stroke="#2563EB" stroke-width="1.5" stroke-linejoin="round"/>
-  <polygon points="256.0,238.0 124.4,314.0 124.4,162.0" fill="#1D4ED8" stroke="#1D4ED8" stroke-width="1.5" stroke-linejoin="round"/>
-  <polygon points="256.0,238.0 124.4,162.0 256.0,86.0" fill="#BFDBFE" stroke="#BFDBFE" stroke-width="1.5" stroke-linejoin="round"/>
-  </g>
+  <!-- Chorus icon "Gleiterblase": one speech bubble in a sky-to-ocean gradient, on white. -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#BAE6FD"/><stop offset=".45" stop-color="#38BDF8"/><stop offset="1" stop-color="#1D4ED8"/></linearGradient></defs>
+  <rect width="512" height="512" rx="116" fill="#FFFFFF"/>
+  <path d="M256 96 A150 150 0 0 0 132 330 L112 412 L196 383 A150 150 0 1 0 256 96 Z" fill="url(#g)"/>
 </svg>
