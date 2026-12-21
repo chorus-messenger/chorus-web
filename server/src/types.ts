@@ -270,6 +270,8 @@ export interface Adapter {
   deleteChat?(chatRemoteId: string): Promise<void>;
   /** Gruppen: aktuelle Mitglieder (ohne mich), für @-Erwähnungen */
   members?(chatRemoteId: string): Promise<{ id: string; name: string }[]>;
+  /** Name zu einer Kennung, die der Messenger ohne Namen gemeldet hat (z. B. WhatsApp-LID bei Lesebestätigungen) */
+  personName?(id: string): Promise<string | undefined>;
   /** Chatliste neu vom Messenger holen */
   resync?(): Promise<void>;
   /** Neuen Einzelchat über Telefonnummer (internationales Format, nur Ziffern mit +) */

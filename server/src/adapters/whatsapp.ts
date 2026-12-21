@@ -47,7 +47,12 @@ export class WhatsAppAdapter implements Adapter {
   private sock: WASocket | null = null;
   /** msgKeys: echte Adressen (remoteJid/participant, oft LID) der letzten eingehenden Nachrichten. Überlebt Neustarts,
    *  damit Lesebestätigungen nach einem Update nicht an eine geratene Adresse (Telefonnummer statt LID) gehen. */
-  private auth: { creds: AuthenticationState['creds']; keys: Record<string, Record<string, unknown>>; msgKeys?: Record<string, [string, string?]> };
+  private auth: {
+    creds: AuthenticationState['creds']; keys: Record<string, Record<string, unknown>>; msgKeys?: Record<string, [string, string?]>;
+    /** Bekannte Namen (Kontakt oder Profilname) und LID → Telefonnummer. Überleben Neustarts, sonst stehen in Gruppen
+     *  nach einem Update bis zur nächsten Nachricht der Person nur Nummern bzw. LIDs */
+    names?: Record<string, string>; lids?: Record<string, string>;
+  };
   private saveTimer: NodeJS.Timeout | null = null;
   private stopped = false;
   private names = new Map<string, string>();
@@ -63,6 +68,8 @@ export class WhatsAppAdapter implements Adapter {
 
   constructor(private config: { loginMethod?: 'qr' | 'phone' }, session: string | null, private ev: AdapterEvents) {
     this.auth = session ? JSON.parse(session, BufferJSON.reviver) : { creds: initAuthCreds(), keys: {} };
+    for (const [k, v] of Object.entries(this.auth.names ?? {})) this.names.set(k, v);
+    for (const [lid, pn] of Object.entries(this.auth.lids ?? {})) { this.pnOf.set(lid, pn); this.lidOf.set(pn, lid); }
   }
 
   private scheduleSave() {
@@ -193,13 +200,16 @@ export class WhatsAppAdapter implements Adapter {
       }
     });
 
-    sock.ev.on('contacts.upsert', (cs) => { for (const c of cs) this.setName(c.id, c.name || c.notify || c.verifiedName); });
-    sock.ev.on('contacts.update', (cs) => { for (const c of cs) if (c.id) this.setName(c.id, c.name || c.notify || c.verifiedName); });
+    sock.ev.on('contacts.upsert', (cs) => { for (const c of cs) this.onContact(c); });
+    sock.ev.on('contacts.update', (cs) => { for (const c of cs) this.onContact(c); });
+    // WhatsApp verrät nach und nach, welche LID zu welcher Nummer gehört
+    sock.ev.on('lid-mapping.update', (m) => this.learnLid(m.lid, m.pn));
     // Chat auf dem Handy als gelesen markiert/geöffnet (App-State-Sync): Chorus zählt ihn nicht mehr als ungelesen
     sock.ev.on('chats.update', (ups) => { for (const c of ups) if (c.id && c.unreadCount === 0) this.ev.readElsewhere(jidNormalizedUser(c.id)); });
     sock.ev.on('chats.upsert', (chats) => { for (const c of chats) this.upsertChat(c.id ?? "", c.name ?? undefined, Number(c.conversationTimestamp ?? 0) * 1000, c.unreadCount ?? undefined); });
-    sock.ev.on('messaging-history.set', ({ chats, contacts, messages }) => {
-      for (const c of contacts) this.setName(c.id, c.name || c.notify || c.verifiedName);
+    sock.ev.on('messaging-history.set', ({ chats, contacts, messages, lidPnMappings }) => {
+      for (const m of lidPnMappings ?? []) this.learnLid(m.lid, m.pn);
+      for (const c of contacts) this.onContact(c);
       for (const c of chats) this.upsertChat(c.id ?? "", c.name ?? undefined, Number(c.conversationTimestamp ?? 0) * 1000, c.unreadCount ?? undefined);
       for (const m of messages) this.onMessage(m, true);
     });
@@ -229,36 +239,95 @@ export class WhatsAppAdapter implements Adapter {
       for (const { key, receipt } of rs) {
         if (!key.id || !key.fromMe) continue;
         // Je Person: zugestellt, gelesen, abgespielt (Sprachnachricht/Video) mit eigenem Zeitpunkt (Sekunden)
-        const who = receipt.userJid ? jidNormalizedUser(receipt.userJid) : undefined;
-        const name = who ? this.names.get(who) : undefined;
-        const sec = (t: unknown) => (t ? Number(t) * 1000 : 0);
-        if (receipt.receiptTimestamp) this.ev.messageUpdate('*', key.id, { status: 'delivered' }, { id: who, name, ts: sec(receipt.receiptTimestamp) });
-        if (receipt.readTimestamp) this.ev.messageUpdate('*', key.id, { status: 'read' }, { id: who, name, ts: sec(receipt.readTimestamp) });
-        if (receipt.playedTimestamp) this.ev.messageUpdate('*', key.id, { status: 'read' }, { id: who, name, ts: sec(receipt.playedTimestamp), played: true });
+        // Absender meist als LID: auf die Telefonnummer abbilden, damit Name und Profilbild zur Person passen
+        const id = key.id;
+        void this.resolve(receipt.userJid).then(({ id: who, name }) => {
+          const sec = (t: unknown) => (t ? Number(t) * 1000 : 0);
+          if (receipt.receiptTimestamp) this.ev.messageUpdate('*', id, { status: 'delivered' }, { id: who, name, ts: sec(receipt.receiptTimestamp) });
+          if (receipt.readTimestamp) this.ev.messageUpdate('*', id, { status: 'read' }, { id: who, name, ts: sec(receipt.readTimestamp) });
+          if (receipt.playedTimestamp) this.ev.messageUpdate('*', id, { status: 'read' }, { id: who, name, ts: sec(receipt.playedTimestamp), played: true });
+        });
       }
     });
     sock.ev.on('messages.reaction', (rs) => {
       for (const { key, reaction } of rs) {
         if (!key.id || !key.remoteJid) continue;
-        const sender = reaction.key?.fromMe ? 'me' : jidNormalizedUser(reaction.key?.participant || reaction.key?.remoteJid || '');
-        this.ev.reactionChange(this.chatId(key), key.id, { emoji: reaction.text || '', senderId: sender, senderName: this.names.get(sender), fromMe: !!reaction.key?.fromMe }, !reaction.text);
+        const rk = reaction.key as WAMessageKey | null | undefined;
+        if (rk?.participant && rk.participantAlt) this.learnLid(rk.participant, rk.participantAlt);
+        const sender = rk?.fromMe ? 'me' : this.personId(rk?.participant || rk?.remoteJid || '');
+        this.ev.reactionChange(this.chatId(key), key.id, { emoji: reaction.text || '', senderId: sender, senderName: this.nameOf(sender), fromMe: !!rk?.fromMe }, !reaction.text);
       }
     });
   }
 
   private setName(jid: string | undefined, name: string | null | undefined) {
     if (!jid || !name) return;
-    const id = jidNormalizedUser(jid);
+    let id = jidNormalizedUser(jid);
+    // Name zur LID gehört der Person mit dieser Nummer (Chorus führt Personen unter der Nummer)
+    if (id.endsWith('@lid') && this.pnOf.has(id)) id = this.pnOf.get(id)!;
     if (this.names.get(id) === name) return;
     this.names.set(id, name);
+    const saved = (this.auth.names ??= {});
+    saved[id] = name;
+    const ks = Object.keys(saved);
+    if (ks.length > 6000) for (const k of ks.slice(0, ks.length - 5000)) delete saved[k];
+    this.scheduleSave();
     if (!isJidGroup(id)) this.ev.chat({ remoteId: id, title: name, kind: 'direct', lastTs: 0, lastText: '' });
+  }
+
+  /** Kontakt aus dem Adressbuch-Abgleich: Name unter Nummer ablegen, LID ↔ Nummer merken */
+  private onContact(c: { id?: string; lid?: string; phoneNumber?: string; name?: string | null; notify?: string | null; verifiedName?: string | null }) {
+    const forms = [c.id, c.lid, c.phoneNumber].filter((x): x is string => !!x).map(jidNormalizedUser);
+    const lid = forms.find((x) => x.endsWith('@lid'));
+    const pn = forms.find((x) => x.endsWith('@s.whatsapp.net'));
+    if (lid && pn) this.learnLid(lid, pn);
+    // Ein Name aus dem eigenen Adressbuch schlägt den Profilnamen der Person
+    const name = c.name || (this.nameOf(pn ?? lid ?? '') ? undefined : c.notify || c.verifiedName);
+    this.setName(pn ?? lid, name);
+  }
+
+  /** LID ↔ Telefonnummer merken; ein unter der LID bekannter Name wandert zur Nummer */
+  private learnLid(lid: string | null | undefined, pn: string | null | undefined) {
+    if (!lid || !pn) return;
+    const l = jidNormalizedUser(lid), p = jidNormalizedUser(pn);
+    if (!l.endsWith('@lid') || !p.endsWith('@s.whatsapp.net') || this.pnOf.get(l) === p) return;
+    this.pnOf.set(l, p); this.lidOf.set(p, l);
+    (this.auth.lids ??= {})[l] = p;
+    const n = this.names.get(l);
+    if (n && !this.names.has(p)) this.setName(p, n);
+    this.scheduleSave();
+  }
+
+  /** Name einer Person, egal ob als Nummer oder LID angegeben */
+  private nameOf(jid: string): string | undefined {
+    if (!jid) return undefined;
+    const j = jidNormalizedUser(jid);
+    return this.names.get(j) ?? this.names.get(this.pnOf.get(j) ?? '') ?? this.names.get(this.lidOf.get(j) ?? '');
+  }
+
+  /** Wie personId, fragt bei unbekannter LID aber Baileys' LID-Speicher (kennt mehr Zuordnungen als wir) */
+  private async resolve(jid: string | null | undefined): Promise<{ id?: string; name?: string }> {
+    if (!jid) return {};
+    let id = this.personId(jid);
+    if (id.endsWith('@lid') && this.sock) {
+      try {
+        const pn = await this.sock.signalRepository.lidMapping.getPNForLID(id);
+        if (pn) { this.learnLid(id, pn); id = jidNormalizedUser(pn); }
+      } catch { /* bleibt bei der LID */ }
+    }
+    return { id, name: this.nameOf(id) };
+  }
+
+  /** Ersatzanzeige ohne Namen: Telefonnummer, eine LID ist aber keine Nummer */
+  private fallbackName(jid: string) {
+    return jid.endsWith('@lid') ? 'Unbekannt' : '+' + jid.split('@')[0];
   }
 
   private upsertChat(jid: string, name: string | undefined, lastTs: number, unread?: number) {
     if (!jid || jid === 'status@broadcast' || jid.endsWith('@newsletter')) return;
     const id = jidNormalizedUser(jid);
     this.ev.chat({
-      remoteId: id, title: name || this.names.get(id) || '+' + id.split('@')[0],
+      remoteId: id, title: name || this.nameOf(id) || '+' + id.split('@')[0],
       kind: isJidGroup(id) ? 'group' : 'direct', lastTs, lastText: '', unread,
     });
   }
@@ -294,10 +363,11 @@ export class WhatsAppAdapter implements Adapter {
     // nur einen leeren Platzhalter (<unavailable type="view_once"/>, Baileys setzt key.isViewOnce). Statt ihn zu
     // verwerfen, als Hinweis im Chat zeigen. Kommt der Inhalt doch mit (z. B. im Verlauf), wird er normal gespeichert.
     if (!m.message && (key as any).isViewOnce && !m.messageStubType) {
-      const senderJid = key.fromMe ? 'me' : jidNormalizedUser(key.participantAlt?.endsWith('@s.whatsapp.net') ? key.participantAlt : (key.participant || key.remoteJid));
+      this.learnAlt(key);
+      const senderJid = key.fromMe ? 'me' : this.personId(key.participantAlt?.endsWith('@s.whatsapp.net') ? key.participantAlt : (key.participant || key.remoteJid));
       this.ev.message({
         chatRemoteId: chat, remoteId: key.id, senderId: senderJid, fromMe: !!key.fromMe,
-        senderName: key.fromMe ? 'Ich' : this.names.get(senderJid) ?? m.pushName ?? '+' + senderJid.split('@')[0],
+        senderName: key.fromMe ? 'Ich' : this.nameOf(senderJid) ?? m.pushName ?? this.fallbackName(senderJid),
         ts: Number(m.messageTimestamp ?? Date.now() / 1000) * 1000, text: '', replyToRemoteId: null, edited: false, deleted: false,
         attachments: [], viewOnce: true, status: key.fromMe ? 'sent' : 'received', historic,
       });
@@ -305,6 +375,7 @@ export class WhatsAppAdapter implements Adapter {
     }
     const content = normalizeMessageContent(m.message);
     if (!content) return;
+    this.learnAlt(key);
     this.keys.set(key.id, key);
     if (!key.fromMe && !historic) this.rememberKey(key);
 
@@ -321,17 +392,17 @@ export class WhatsAppAdapter implements Adapter {
     }
     if (content.reactionMessage) {
       const r = content.reactionMessage;
-      const sender = key.fromMe ? 'me' : jidNormalizedUser(key.participant || key.remoteJid);
-      if (r.key?.id) this.ev.reactionChange(chat, r.key.id, { emoji: r.text || '', senderId: sender, senderName: this.names.get(sender), fromMe: !!key.fromMe }, !r.text);
+      const sender = key.fromMe ? 'me' : this.personId(key.participantAlt?.endsWith('@s.whatsapp.net') ? key.participantAlt : (key.participant || key.remoteJid));
+      if (r.key?.id) this.ev.reactionChange(chat, r.key.id, { emoji: r.text || '', senderId: sender, senderName: this.nameOf(sender) ?? m.pushName ?? undefined, fromMe: !!key.fromMe }, !r.text);
       return;
     }
 
     if (content.pollUpdateMessage) { this.onPollVote(m, chat, content.pollUpdateMessage); return; }
 
     if (!historic && !key.fromMe) this.watchPresence(key.remoteJid, chat);
-    const senderJid = key.fromMe ? 'me' : jidNormalizedUser(key.participantAlt?.endsWith('@s.whatsapp.net') ? key.participantAlt : (key.participant || key.remoteJid));
-    if (!key.fromMe && m.pushName) this.setName(senderJid, this.names.get(senderJid) ?? m.pushName);
-    const senderName = key.fromMe ? 'Ich' : this.names.get(senderJid) ?? m.pushName ?? '+' + senderJid.split('@')[0];
+    const senderJid = key.fromMe ? 'me' : this.personId(key.participantAlt?.endsWith('@s.whatsapp.net') ? key.participantAlt : (key.participant || key.remoteJid));
+    if (!key.fromMe && m.pushName && !this.nameOf(senderJid)) this.setName(senderJid, m.pushName);
+    const senderName = key.fromMe ? 'Ich' : this.nameOf(senderJid) ?? m.pushName ?? this.fallbackName(senderJid);
 
     let text = content.conversation ?? content.extendedTextMessage?.text ?? '';
     const poll = this.pollOf(m, content);
@@ -350,6 +421,7 @@ export class WhatsAppAdapter implements Adapter {
     }
     const ctx = content.extendedTextMessage?.contextInfo ?? content.imageMessage?.contextInfo ?? content.videoMessage?.contextInfo
       ?? content.audioMessage?.contextInfo ?? content.documentMessage?.contextInfo ?? content.stickerMessage?.contextInfo;
+    const rawText = text;
     if (ctx?.mentionedJid?.length) text = this.namedMentions(text, ctx.mentionedJid);
     const ts = Number(m.messageTimestamp ?? Date.now() / 1000) * 1000;
     if (!isJidGroup(chat) && !this.names.has(chat) && !key.fromMe && m.pushName) this.setName(chat, m.pushName);
@@ -360,6 +432,25 @@ export class WhatsAppAdapter implements Adapter {
       historic, ...(ctx?.mentionedJid?.some((j) => this.isMe(jidNormalizedUser(j))) ? { mentionsMe: true } : {}),
       ...(isViewOnce(m.message, content) ? { viewOnce: true } : {}), ...(poll ? { poll } : {}),
     });
+    // Erwähnte LIDs, zu denen noch kein Name bekannt ist: nachschlagen und den Text danach berichtigen
+    const open = (ctx?.mentionedJid ?? []).map(jidNormalizedUser).filter((j) => j.endsWith('@lid') && !this.nameOf(j) && !this.isMe(j));
+    if (open.length) {
+      const id = key.id;
+      void Promise.all(open.map((j) => this.resolve(j))).then(async (rs) => {
+        if (!rs.some((x) => x.name) && isJidGroup(chat)) await this.members(chat).catch(() => {});
+        const fixed = this.namedMentions(rawText, ctx!.mentionedJid!);
+        if (fixed !== text) this.ev.messageUpdate(chat, id, { text: fixed });
+      });
+    }
+  }
+
+  /** Nachrichten-Schlüssel nennen oft LID und Nummer zugleich */
+  private learnAlt(key: WAMessageKey) {
+    if (key.participant && key.participantAlt) this.learnLid(key.participant, key.participantAlt);
+    if (key.remoteJid && key.remoteJidAlt) this.learnLid(key.remoteJid, key.remoteJidAlt);
+    // umgekehrte Reihenfolge (Nummer vorn, LID als Alt) fängt learnLid über die Endungen nicht ab
+    if (key.participant && key.participantAlt) this.learnLid(key.participantAlt, key.participant);
+    if (key.remoteJid && key.remoteJidAlt) this.learnLid(key.remoteJidAlt, key.remoteJid);
   }
 
   // ---------- Umfragen ----------
@@ -402,7 +493,7 @@ export class WhatsAppAdapter implements Adapter {
       const fromMe = !!vk.fromMe;
       const id = fromMe ? 'me' : this.personId(vk.participant || vk.remoteJid || '');
       const opts = optionIndexes(options, (u.vote?.selectedOptions ?? []) as Uint8Array[]);
-      const v: PollVote = { id, fromMe, options: opts, n: Number(u.senderTimestampMs ?? 0), ...(fromMe ? {} : { name: this.names.get(id) }) };
+      const v: PollVote = { id, fromMe, options: opts, n: Number(u.senderTimestampMs ?? 0), ...(fromMe ? {} : { name: this.nameOf(id) }) };
       const i = votes.findIndex((x) => x.id === id);
       if (i < 0) votes.push(v); else if ((votes[i].n ?? 0) <= (v.n ?? 0)) votes[i] = v;
     }
@@ -432,7 +523,7 @@ export class WhatsAppAdapter implements Adapter {
     const id = fromMe ? 'me' : this.personId(key.participantAlt?.endsWith('@s.whatsapp.net') ? key.participantAlt : (key.participant || key.remoteJid || ''));
     this.ev.pollVote(chat, ck.id, {
       id, fromMe, options: optionIndexes(poll.options, sel), n: Number(pu.senderTimestampMs ?? Date.now()),
-      ...(fromMe ? {} : { name: this.names.get(id) ?? m.pushName ?? undefined }),
+      ...(fromMe ? {} : { name: this.nameOf(id) ?? m.pushName ?? undefined }),
     });
   }
 
@@ -477,7 +568,7 @@ export class WhatsAppAdapter implements Adapter {
   private namedMentions(text: string, jids: string[]) {
     for (const j of jids) {
       const jid = jidNormalizedUser(j);
-      const name = this.names.get(jid) ?? this.names.get(this.pnOf.get(jid) ?? '') ?? (this.isMe(jid) ? 'Ich' : undefined);
+      const name = this.nameOf(jid) ?? (this.isMe(jid) ? 'Ich' : undefined);
       if (name) text = text.split('@' + jid.split('@')[0]).join('@' + name);
     }
     return text;
@@ -499,15 +590,18 @@ export class WhatsAppAdapter implements Adapter {
     if (md.addressingMode === 'lid') this.lidGroups.add(chat); else this.lidGroups.delete(chat);
     const out: { id: string; name: string }[] = [];
     for (const p of md.participants ?? []) {
-      const pn = [p.phoneNumber, p.id].find((x) => x?.endsWith('@s.whatsapp.net'));
+      let pn = [p.phoneNumber, p.id].find((x) => x?.endsWith('@s.whatsapp.net'));
       const lid = [p.lid, p.id].find((x) => x?.endsWith('@lid'));
+      if (pn && lid) this.learnLid(lid, pn);
+      if (!pn && lid) pn = (await this.resolve(lid)).id?.endsWith('@s.whatsapp.net') ? this.pnOf.get(jidNormalizedUser(lid)) : undefined;
       const id = jidNormalizedUser(pn ?? p.id);
-      if (pn && lid) { this.lidOf.set(jidNormalizedUser(pn), jidNormalizedUser(lid)); this.pnOf.set(jidNormalizedUser(lid), jidNormalizedUser(pn)); }
       if (this.isMe(id) || (lid && this.isMe(jidNormalizedUser(lid)))) continue;
-      out.push({ id, name: this.names.get(id) ?? (lid ? this.names.get(jidNormalizedUser(lid)) : undefined) ?? (pn ? '+' + pn.split('@')[0] : '') });
+      out.push({ id, name: this.nameOf(id) ?? (lid ? this.nameOf(lid) : undefined) ?? p.name ?? p.notify ?? (pn ? '+' + pn.split('@')[0] : '') });
     }
     return out.filter((m) => m.name);
   }
+
+  async personName(id: string) { return (await this.resolve(id)).name; }
 
   // ---------- Senden ----------
   async resolvePhone(phone: string) {
