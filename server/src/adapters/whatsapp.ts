@@ -399,6 +399,9 @@ export class WhatsAppAdapter implements Adapter {
     }
 
     if (content.pollUpdateMessage) { this.onPollVote(m, chat, content.pollUpdateMessage); return; }
+    // iOS-Live-Photo: WhatsApp schickt Foto und dazugehöriges Bewegungsvideo als zwei Nachrichten.
+    // Das Video (Kind) nicht als eigene Nachricht zeigen, sonst erscheint das Bild doppelt.
+    if (content.videoMessage && isMotionPhotoChild(m.message, content)) { if (!historic) console.log(`[whatsapp] Live-Photo-Video ${key.id} ausgeblendet (Foto wird gezeigt)`); return; }
 
     if (!historic && !key.fromMe) this.watchPresence(key.remoteJid, chat);
     const senderJid = key.fromMe ? 'me' : this.personId(key.participantAlt?.endsWith('@s.whatsapp.net') ? key.participantAlt : (key.participant || key.remoteJid));
@@ -755,6 +758,13 @@ export class WhatsAppAdapter implements Adapter {
 }
 
 export const whatsappFactory: AdapterFactory = ({ config, session, events }) => new WhatsAppAdapter(config as any, session, events);
+
+/** Bewegungsvideo eines Live Photos: per Nachrichtenzuordnung MOTION_PHOTO oder pairedMediaType MOTION_PHOTO_CHILD */
+function isMotionPhotoChild(raw: proto.IMessage | null | undefined, content: proto.IMessage): boolean {
+  const infos = [content.messageContextInfo, raw?.messageContextInfo, raw?.associatedChildMessage?.message?.messageContextInfo];
+  if (infos.some((i) => i?.messageAssociation?.associationType === proto.MessageAssociation.AssociationType.MOTION_PHOTO)) return true;
+  return content.videoMessage?.contextInfo?.pairedMediaType === proto.ContextInfo.PairedMediaType.MOTION_PHOTO_CHILD;
+}
 
 /** Einmalansicht erkennen: Hülle viewOnceMessage(V2/V2Extension), auch in verschwindenden Nachrichten, oder Flag am Medium */
 function isViewOnce(raw: proto.IMessage | null | undefined, content: proto.IMessage): boolean {
