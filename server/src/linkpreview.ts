@@ -115,20 +115,32 @@ async function safeFetch(raw: string, accept: string, maxBytes: number): Promise
 }
 
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
-  e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENT[e.toLowerCase()] ?? m);
+const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+  if (e[0] !== '#') return ENT[e.toLowerCase()] ?? m;
+  const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+  return n <= 0x10ffff ? String.fromCodePoint(n) : '';
+});
 const clean = (s: string | undefined | null, max: number) => { const t = s ? decode(s).replace(/\s+/g, ' ').trim() : ''; return t ? t.slice(0, max) : null; };
+
+/** Ohne Regex mit offenem Ende: eine präparierte Seite mit zehntausenden „<title“ hielte sonst den Server auf. */
+function titleOf(head: string): string | undefined {
+  const open = /<title(?:\s[^>]{0,500})?>/i.exec(head);
+  if (!open) return undefined;
+  const rest = head.slice(open.index + open[0].length, open.index + open[0].length + 2000);
+  const end = rest.search(/<\/title/i);
+  return end >= 0 ? rest.slice(0, end) : undefined;
+}
 
 export function parseMeta(html: string, base: string): Omit<LinkPreview, 'url'> {
   const head = html.slice(0, 200_000);
   const meta = new Map<string, string>();
-  for (const tag of head.match(/<meta\b[^>]*>/gi) ?? []) {
+  for (const tag of head.match(/<meta\b[^>]{0,3000}>/gi) ?? []) {
     const attr = (n: string) => tag.match(new RegExp(`\\b${n}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))?.slice(2).find((x) => x != null);
     const k = (attr('property') ?? attr('name') ?? '').toLowerCase();
     const v = attr('content');
     if (k && v != null && !meta.has(k)) meta.set(k, v);
   }
-  const title = meta.get('og:title') ?? meta.get('twitter:title') ?? head.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  const title = meta.get('og:title') ?? meta.get('twitter:title') ?? titleOf(head);
   const desc = meta.get('og:description') ?? meta.get('twitter:description') ?? meta.get('description');
   let image = meta.get('og:image') ?? meta.get('og:image:url') ?? meta.get('twitter:image') ?? meta.get('twitter:image:src') ?? null;
   try { image = image ? new URL(decode(image), base).toString() : null; } catch { image = null; }
