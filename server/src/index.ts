@@ -161,11 +161,20 @@ await app.register(cookie);
 await app.register(websocket);
 await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 1 } });
 await app.register(rateLimit, { global: false });
+const PAGE_POLICY = (() => {
+  const f = join(WEB_DIR, 'index.html');
+  if (!existsSync(f)) return null;
+  const inline = [...readFileSync(f, 'utf8').matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+  return [`script-src 'self' 'wasm-unsafe-eval' ${inline.join(' ')}`, "worker-src 'self' blob:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+})();
 // Grundschutz für jede Antwort: kein Einbetten in fremde Seiten, kein Raten von Dateitypen, keine Referrer nach außen
 app.addHook('onSend', async (_req, reply, payload) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Referrer-Policy', 'no-referrer');
+  // Startseite: Skripte nur aus den eigenen Dateien (und die kleinen Schnipsel in index.html über ihre Prüfsumme),
+  // damit eingeschleustes HTML nichts ausführen kann. Bilder und Stile bleiben offen, eingebettete Mails erben die Regel.
+  if (PAGE_POLICY && !reply.hasHeader('Content-Security-Policy') && /^text\/html/i.test(String(reply.getHeader('Content-Type') ?? ''))) reply.header('Content-Security-Policy', PAGE_POLICY);
   return payload;
 });
 
@@ -350,14 +359,17 @@ app.post('/api/logout', async (req, reply) => {
 });
 
 // ---------- Ab hier nur angemeldet ----------
+// Entscheidend ist die Route, die wirklich ausgeführt wird, nicht die Adresse, wie sie jemand schreibt:
+// „/%61pi/chats“ landet beim selben Code wie „/api/chats“ und braucht deshalb dieselbe Anmeldung.
+const PUBLIC_ROUTES = new Set(['/api/state', '/api/vault/setup', '/api/vault/unlock', '/api/vault/recover', '/api/logout',
+  // WebSocket prüft selbst und schließt mit 4401: so merkt die App nach einem Server-Neustart, dass sie sich neu anmelden muss,
+  // statt bei einem 401 vor dem Verbindungsaufbau endlos alle 15 s neu zu verbinden (und solange keine Live-Nachrichten zu bekommen)
+  '/api/ws']);
 app.addHook('preHandler', async (req, reply) => {
-  const url = req.url.split('?')[0];
-  if (!url.startsWith('/api/') || url === '/api/state' || (req.method === 'GET' && /^\/api\/profiles\/[^/]+\/avatar$/.test(url)) || url.startsWith('/api/vault/setup') || url.startsWith('/api/vault/unlock') || url.startsWith('/api/vault/recover') || url === '/api/logout'
-    // WebSocket prüft selbst und schließt mit 4401: so merkt die App nach einem Server-Neustart, dass sie sich neu anmelden muss,
-    // statt bei einem 401 vor dem Verbindungsaufbau endlos alle 15 s neu zu verbinden (und solange keine Live-Nachrichten zu bekommen)
-    || url === '/api/ws'
+  const route = req.routeOptions.url ?? '';
+  if (!route.startsWith('/api/') || PUBLIC_ROUTES.has(route) || (route === '/api/profiles/:id/avatar' && (req.method === 'GET' || req.method === 'HEAD'))
     // Garmin-Uhr: eigener Geräte-Schlüssel statt Cookie (prüft watchAuth)
-    || url.startsWith('/api/w/')) return;
+    || route.startsWith('/api/w/')) return;
   if (!authed(req)) return reply.code(401).send({ error: 'Nicht angemeldet' });
 });
 

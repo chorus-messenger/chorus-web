@@ -76,9 +76,47 @@ export function cleanMailText(raw: string, signatures: string[] = []): string {
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/** Elemente, die weiter unten samt Inhalt per Muster gesucht werden */
+const PAIRED = ['script', 'style', 'head', 'title', 'iframe', 'object', 'embed', 'applet', 'noscript', 'template', 'blockquote', 'a', 'div', 'span', 'p', 'td'];
+/**
+ * Vorarbeit für die Muster unten: Kommentare weg, halb offene Tags und öffnende Tags ohne späteres Gegenstück entschärfen.
+ * Sonst sucht jedes davon bis zum Ende der Mail, und wenige hundert KB präpariertes HTML legen den Server minutenlang lahm.
+ */
+function tame(html: string): string {
+  let out = '';
+  for (let i = 0; ;) {
+    const c = html.indexOf('<!--', i);
+    if (c < 0) { out += html.slice(i); break; }
+    out += html.slice(i, c);
+    const e = html.indexOf('-->', c + 4);
+    if (e < 0) break;
+    i = e + 3;
+  }
+  const lower = out.toLowerCase();
+  // Kleinschreibung kann in seltenen Fällen die Länge ändern (İ): dann passen die Stellen nicht, lieber ohne Anhang weiter
+  const last = new Map(lower.length === out.length ? PAIRED.map((n) => [n, lower.lastIndexOf(`</${n}`)]) : PAIRED.map((n) => [n, -1]));
+  const parts: string[] = [];
+  let from = 0, gt = -1;
+  for (let lt = out.indexOf('<'); lt >= 0; lt = out.indexOf('<', lt + 1)) {
+    if (gt >= 0 && gt < lt) gt = out.indexOf('>', lt);
+    else if (gt === -1) { gt = out.indexOf('>', lt); if (gt < 0) gt = Infinity; }
+    if (gt < 0) gt = Infinity;
+    const next = out.indexOf('<', lt + 1);
+    // Kein „>“ vor dem nächsten „<“ (außer ganz in der Nähe, etwa in einem Attribut): kein Tag, nur Text
+    if (gt === Infinity || (next >= 0 && next < gt && gt - lt > 1000)) { parts.push(out.slice(from, lt), '&lt;'); from = lt + 1; continue; }
+    const name = /^[a-z]+/.exec(lower.slice(lt + 1, lt + 12))?.[0];
+    if (!name) continue;
+    const lonely = PAIRED.includes(name) && lt > last.get(name)!;
+    // Ein einzelnes Tag mit zehntausenden Zeichen Attributen (Bilder dürfen das: data:-Adressen)
+    if ((lonely && name !== 'p' && name !== 'td') || (name !== 'img' && gt - lt > 20_000)) { parts.push(out.slice(from, lt), name === 'div' ? '<br>' : ''); from = gt + 1; }
+  }
+  parts.push(out.slice(from));
+  return parts.join('');
+}
+
 /** HTML in lesbaren Text (Absätze, Zeilenumbrüche, Listen, Links), ohne Stile/Skripte, Bilder und versteckte Vorschautexte */
 export function htmlToText(html: string): string {
-  let s = html
+  let s = tame(html)
     .replace(/<(script|style|head|title)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<!--[\s\S]*?-->/g, '')
     // Unsichtbare Vorschauzeilen („Preheader“) der Newsletter- und Belegmails
@@ -124,7 +162,7 @@ export const reSanitizeMailHtml = (stored: string) => sanitizeMailHtml(stored.sp
  * und Event-Attribute. Eingebettete Bilder (cid:) werden über `inline` als data:-URL eingesetzt.
  */
 export function sanitizeMailHtml(html: string, inline: Record<string, string> = {}): string {
-  let s = html
+  let s = tame(html)
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|iframe|object|embed|applet|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<(script|iframe|object|embed|applet|base|link|meta|frame|frameset)\b[^>]*>/gi, '')
@@ -146,7 +184,7 @@ export function sanitizeMailHtml(html: string, inline: Record<string, string> = 
 function decodeEntities(s: string): string {
   const named: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', euro: '€', ndash: '–', mdash: '—', hellip: '…', bdquo: '„', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', copy: '©', reg: '®', zwnj: '' };
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
-    if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return Number.isFinite(n) ? String.fromCodePoint(n) : m; }
+    if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ''; }
     return named[e] ?? m;
   });
 }
