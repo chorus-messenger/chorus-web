@@ -63,7 +63,9 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const chat = e.notification.data && e.notification.data.chatId;
   pendingOpen = chat ? { chat, at: Date.now() } : null;
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => {
+  // includeUncontrolled: Auf iOS fehlt die laufende App sonst manchmal in der Liste; openWindow lädt sie dann als
+  // neues Dokument nach, und Zurück-Wischen führte danach in die alte, schwarze Seite
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
     if (!cs.length) return self.clients.openWindow('/' + (chat ? '#chat=' + encodeURIComponent(chat) : ''));
     const c = cs.find((x) => x.focused) || cs[0];
     for (const x of cs) x.postMessage({ openChat: chat });

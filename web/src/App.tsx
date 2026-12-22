@@ -35,6 +35,7 @@ import { UndoToast } from './components/UndoToast';
 import { syncPrefs } from './prefs';
 import { flushQueue, restoreQueue } from './offline';
 import { useMedia } from './useMedia';
+import { goChat, goRoot } from './nav';
 
 /**
  * Frisch geladene Liste mit der alten abgleichen: Unveränderte Einträge behalten ihr altes Objekt.
@@ -374,8 +375,9 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const openChat = useCallback((id: string | null) => {
     if (id) { const n = chatsRef.current.get(id)?.unread ?? 0; openUnread.current = n ? { id, n, at: Date.now() } : null; }
     const go = () => {
-      if (id) { if (location.hash !== '#chat=' + encodeURIComponent(id)) location.hash = 'chat=' + encodeURIComponent(id); }
-      else if (location.hash) history.back();
+      // Chat immer direkt über der Liste, Schließen immer zurück zur Liste (siehe nav.ts)
+      if (id) goChat(id);
+      else goRoot();
       setActive(id);
     };
     // iOS macht beim Navigieren (Hash-Wechsel) ein Standbild der Liste und zeigt es beim Zurückwischen.
@@ -598,7 +600,7 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
       e.preventDefault();
       setPanel(null); setMine(false); setGallery(null);
       // Ist die Chatliste gerade nicht zu sehen (schmaler Bildschirm, Chat offen), erst zurück zur Liste
-      if (active && !document.querySelector<HTMLElement>('.search input')?.offsetParent) { history.replaceState(null, '', location.pathname + location.search); setActive(null); }
+      if (active && !document.querySelector<HTMLElement>('.search input')?.offsetParent) { goRoot(); setActive(null); }
       let tries = 0;
       const focusSearch = () => {
         const el = document.querySelector<HTMLInputElement>('.search input');
@@ -651,11 +653,10 @@ function Main({ server, live, snap, onLocked, onRefresh }: { server: ServerState
   const tabCurrent: PageKey | 'more' = settingsPage !== undefined ? 'more' : tab === 'chats' ? (filter.archived ? 'archive' : filter.snoozed ? 'snoozed' : 'chats') : tab;
   const problems = nets.filter((a) => a.status.state !== 'connected' && a.status.state !== 'connecting');
 
-  // Chat schließen und die Heute-Seite zeigen (große Bildschirme). Adresse ersetzen statt history.back():
-  // Startet die App direkt in einem Chat (#chat=… in der Adresse), gibt es kein Zurück innerhalb von Chorus.
+  // Chat schließen und die Heute-Seite zeigen (große Bildschirme): zurück zur Liste als erstem Eintrag (nav.ts)
   const goHome = () => {
     setPanel(null); setMine(false); setGallery(null); setSettingsPage(undefined);
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    goRoot();
     setActive(null);
   };
   goHomeRef.current = goHome;
