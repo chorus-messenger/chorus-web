@@ -164,7 +164,7 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
       const vv = window.visualViewport;
       const vw = vv?.width ?? window.innerWidth, vh = vv?.height ?? window.innerHeight, oy = vv?.offsetTop ?? 0, ox = vv?.offsetLeft ?? 0;
       box.style.maxHeight = `${vh - 16}px`;
-      if (window.innerWidth < 640) return; // unten als Blatt, nur Höhe begrenzen
+      if (window.innerWidth < 640) { if (menu) liftBubble(m.m.id, oy + vh - 8 - box.offsetHeight); return; } // unten als Blatt, nur Höhe begrenzen
       // offsetWidth/-Height statt getBoundingClientRect: die Einblend-Animation skaliert, das würde zu klein messen
       const w = box.offsetWidth, h = box.offsetHeight;
       box.style.left = `${Math.max(ox + 8, Math.min(m.x, ox + vw - w - 8))}px`;
@@ -174,9 +174,36 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
     // Die Emoji-Auswahl lädt ihre Liste erst nach dem Öffnen und wird dann größer: neu einpassen (Mac: ragte unten/rechts heraus)
     const ro = new ResizeObserver(place);
     ro.observe(box);
+    // iPhone: Die Tastatur schließt nach dem Öffnen noch (visualViewport ändert sich, der Chat springt dabei ans Ende)
+    const vv = window.visualViewport, el = scroller.current;
     window.addEventListener('resize', place);
-    return () => { ro.disconnect(); window.removeEventListener('resize', place); };
+    vv?.addEventListener('resize', place);
+    el?.addEventListener('scroll', place);
+    return () => { ro.disconnect(); window.removeEventListener('resize', place); vv?.removeEventListener('resize', place); el?.removeEventListener('scroll', place); };
   }, [menu, menuShown, menuAnim.mounted]); // das Menü erscheint erst einen Durchgang nach menu (menuShown/useExit)
+  // Handy: Das Menü liegt unten als Blatt und verdeckte die Nachricht, auf die man reagieren will. Den Chat so weit
+  // anheben, dass die Blase über dem Blatt steht (per transform: geht auch, wenn der Chat schon ganz unten ist).
+  const lift = useRef(0);
+  const liftBubble = (id: string, sheetTop: number) => {
+    const box = inner.current, row = box?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+    if (!box || !row) return;
+    const r = row.getBoundingClientRect();
+    // Lage ohne die bisherige Anhebung; während des Übergangs zählt die gerade gezeichnete Verschiebung, nicht das Ziel
+    const now = -new DOMMatrixReadOnly(getComputedStyle(box).transform === 'none' ? undefined : getComputedStyle(box).transform).m42;
+    const top = r.top + now, bottom = r.bottom + now;
+    const head = topRef.current?.getBoundingClientRect().bottom ?? scroller.current?.getBoundingClientRect().top ?? 0;
+    // Lange Blasen: lieber den Anfang sichtbar lassen als ihn unter den Kopf schieben
+    const next = Math.round(Math.max(0, Math.min(bottom - (sheetTop - 12), top - head - 8)));
+    if (Math.abs(next - lift.current) < 1) return;
+    lift.current = next;
+    box.style.transition = 'transform .3s var(--ease-out)';
+    box.style.transform = next ? `translateY(${-next}px)` : '';
+  };
+  useEffect(() => {
+    if (menu || !lift.current || !inner.current) return;
+    lift.current = 0;
+    inner.current.style.transform = '';
+  }, [menu]);
   useEffect(() => { if (menu) setMenuShown(menu); }, [menu]);
   useEffect(() => {
     if (!aiOpen) return;
@@ -370,7 +397,12 @@ export function ChatView({ chat, account, messages: allMessages, onBack, loadOld
 
   // Feste Funktionen für die Blasen: Sonst zeichnet jede Kleinigkeit (auch eine Nachricht in einem anderen Chat) alle Blasen neu
   const react = useCallback((m: Message, emoji: string | null) => { haptic(); if (emoji) animoji(m.id, emoji); void api.react(m.id, emoji).catch((e: any) => flash(e.message ?? T('Fehler'))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const openMenu = useCallback((mm: Message, p: { x: number; y: number }) => setMenu({ m: mm, ...p }), []);
+  const openMenu = useCallback((mm: Message, p: { x: number; y: number }) => {
+    // Offene Tastatur (iPhone) zuerst schließen: sonst lag das Menü dahinter und der Chat ließ sich nicht mehr schieben
+    const a = document.activeElement as HTMLElement | null;
+    if (a && matchMedia('(pointer: coarse)').matches && (a.isContentEditable || a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) a.blur();
+    setMenu({ m: mm, ...p });
+  }, []);
   const transcribe = useCallback((m: Message) => api.ai.transcribe(m.id).then(() => {}).catch((e: any) => flash(e.message ?? T('Fehler'))), []);
   const catchUp = async () => {
     if (!missed || missed.busy) return;
