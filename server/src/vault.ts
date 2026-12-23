@@ -19,8 +19,16 @@ export interface VaultFile {
   comfort?: { wrapped: string }; // DEK mit server.key
   totp?: { secret: string; since: string }; // Zwei-Faktor (Authenticator-App)
   trusted?: { hash: string; exp: number }[]; // Geräte, die 30 Tage keinen Code brauchen
+  passkeys?: PasskeyEntry[]; // DEK mit dem Geheimnis eines Passkeys (WebAuthn PRF)
   createdAt: string;
 }
+
+/**
+ * Passkey (Face ID / Touch ID, auch geräteübergreifend über iCloud-Schlüsselbund): Der Browser holt per PRF-Erweiterung
+ * ein Geheimnis, das nur der Passkey nach Face ID liefert, und leitet daraus einen Schlüssel ab. Damit ist der DEK
+ * verpackt, genau wie beim Wiederherstellungscode. Übersteht deshalb Passwortänderungen.
+ */
+export interface PasskeyEntry { id: string; label: string; wrapped: string; createdAt: string; lastUsed?: string }
 
 export const PBKDF2_ITERATIONS = 600_000;
 
@@ -124,6 +132,7 @@ export class Vault {
     } catch { return false; }
     v.kdf = { alg: 'PBKDF2-SHA256', iterations: PBKDF2_ITERATIONS, salt: newSaltB64 };
     v.wrapped = seal(newKek, dek).toString('base64');
+    delete v.passkeys; // Wiederherstellung = Zugang verloren, auch ein fremder Passkey könnte dazugehören
     delete v.totp; // Wiederherstellung = Zugang verloren, 2FA wird neu eingerichtet
     delete v.trusted;
     this.write(v);
@@ -162,6 +171,38 @@ export class Vault {
       this.fireUnlock();
       return true;
     } catch { return false; }
+  }
+
+  // ---------- Passkeys ----------
+  get passkeys(): { id: string; label: string; createdAt: string; lastUsed?: string }[] {
+    if (!this.initialized) return [];
+    return (this.read().passkeys ?? []).map(({ id, label, createdAt, lastUsed }) => ({ id, label, createdAt, lastUsed }));
+  }
+  hasPasskey(id: string): boolean { return this.initialized && (this.read().passkeys ?? []).some((k) => k.id === id); }
+  addPasskey(id: string, label: string, key: Buffer) {
+    if (key.length !== 32) throw new Error('Ungültiger Schlüssel');
+    const v = this.read();
+    const entry: PasskeyEntry = { id, label: label.slice(0, 60), wrapped: seal(key, this.key).toString('base64'), createdAt: new Date().toISOString() };
+    v.passkeys = [...(v.passkeys ?? []).filter((k) => k.id !== id), entry].slice(-20);
+    this.write(v);
+  }
+  removePasskey(id: string) {
+    const v = this.read();
+    v.passkeys = (v.passkeys ?? []).filter((k) => k.id !== id);
+    if (!v.passkeys.length) delete v.passkeys;
+    this.write(v);
+  }
+  /** Mit dem Passkey-Schlüssel entsperren */
+  unlockWithPasskey(id: string, key: Buffer): boolean {
+    const v = this.read();
+    const k = (v.passkeys ?? []).find((x) => x.id === id);
+    if (!k) return false;
+    let dek: Buffer;
+    try { dek = open(key, Buffer.from(k.wrapped, 'base64')); } catch { return false; }
+    k.lastUsed = new Date().toISOString();
+    this.write(v);
+    if (!this.dek) { this.dek = dek; this.fireUnlock(); }
+    return true;
   }
 
   lock() { this.dek = null; }

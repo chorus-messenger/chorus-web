@@ -1449,5 +1449,17 @@
  "BEREICHE": "SECTIONS",
  "UNTER „CHATS“": "UNDER “CHATS”",
  "Die ersten {0} sichtbaren Bereiche stehen am iPhone unten in der Tableiste, dazu „Mehr“ mit den übrigen Bereichen und den Einstellungen. Am iPad und Computer stehen alle in der Seitenleiste.": "On iPhone the first {0} visible sections sit in the tab bar at the bottom, plus “More” with the remaining sections and the settings. On iPad and computer all of them are in the sidebar.",
- "Alle Chats, Ungelesen und jeder Messenger einzeln, wie die Postfächer in Photon. Am iPhone über die Filter in der Chatliste.": "All chats, unread and each messenger on its own, like the mailboxes in Photon. On iPhone use the filters in the chat list."
+ "Alle Chats, Ungelesen und jeder Messenger einzeln, wie die Postfächer in Photon. Am iPhone über die Filter in der Chatliste.": "All chats, unread and each messenger on its own, like the mailboxes in Photon. On iPhone use the filters in the chat list.",
+ "Mit Passkey anmelden": "Sign in with passkey",
+ "Dieser Passkey kann Chorus nicht entschlüsseln. Bitte einen Passkey aus „Passwörter“ (iCloud-Schlüsselbund) wählen oder mit Passwort anmelden.": "This passkey can't decrypt Chorus. Please pick a passkey from Passwords (iCloud Keychain) or sign in with your password.",
+ "Dieser Passkey ist bei Chorus nicht mehr hinterlegt. Bitte mit Passwort anmelden und ihn in den Einstellungen neu anlegen.": "This passkey is no longer registered with Chorus. Please sign in with your password and add it again in Settings.",
+ "Passkey angelegt. Auf dem Anmeldebildschirm jetzt „Mit Passkey anmelden“ tippen.": "Passkey added. On the sign-in screen, tap “Sign in with passkey”.",
+ "Dieser Passwort-Manager kann mit dem Passkey keine Daten entschlüsseln (z. B. Bitwarden bisher nicht). Bitte beim Anlegen „Passwörter“ (iCloud-Schlüsselbund) wählen. Auf dem iPhone: Einstellungen › Allgemein › AutoFill & Passwörter › „Passwörter“ einschalten.": "This password manager can't decrypt data with the passkey (Bitwarden can't yet, for example). Please choose Passwords (iCloud Keychain) when saving it. On iPhone: Settings › General › AutoFill & Passwords › turn on Passwords.",
+ "Passkey angelegt. Tippe noch einmal auf „Passkey hinzufügen“, um Face ID zu bestätigen.": "Passkey created. Tap “Add passkey” once more to confirm with Face ID.",
+ "Auf diesem Gerät bzw. in diesem Passwort-Manager gibt es schon einen Passkey für Chorus.": "There's already a Chorus passkey on this device or in this password manager.",
+ "Passkey „{0}“ entfernen? Damit kann man sich nicht mehr anmelden. Im Passwort-Manager kannst du ihn danach auch löschen.": "Remove passkey “{0}”? It can no longer be used to sign in. You can delete it from your password manager afterwards too.",
+ "Passkeys (Face ID / Touch ID)": "Passkeys (Face ID / Touch ID)",
+ "Anmelden ohne Passwort, wie bei anderen Apps. Der Passkey wird im iCloud-Schlüsselbund gespeichert und gilt auf allen deinen Apple-Geräten. Dein Passwort bleibt zusätzlich gültig.": "Sign in without a password, like in other apps. The passkey is stored in iCloud Keychain and works on all your Apple devices. Your password keeps working too.",
+ "zuletzt {0}": "last used {0}",
+ "Passkey hinzufügen": "Add passkey"
 }

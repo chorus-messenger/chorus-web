@@ -274,7 +274,7 @@ function needAdmin(req: FastifyRequest) {
 function publicProfile(p: ProfileEntry) {
   const v = registry.vault(p);
   const av = registry.avatarVersion(p);
-  return { id: p.id, name: p.name, initialized: v.initialized, invite: !!p.invite, totp: !!v.totpSecret, kdf: v.kdfParams(), avatar: av ? `/api/profiles/${p.id}/avatar?v=${av}` : null };
+  return { id: p.id, name: p.name, initialized: v.initialized, invite: !!p.invite, totp: !!v.totpSecret, passkey: v.passkeys.length > 0, kdf: v.kdfParams(), avatar: av ? `/api/profiles/${p.id}/avatar?v=${av}` : null };
 }
 
 // ---------- Öffentliche Routen (Anmeldung) ----------
@@ -329,6 +329,20 @@ app.post('/api/vault/unlock', strict, async (req, reply) => {
   return { ok: true, trust: trustToken };
 });
 
+// Passkey-Anmeldung: Der Passkey sagt selbst, zu welchem Profil er gehört (auffindbarer Passkey), deshalb ohne profileId.
+// Kein Zwei-Faktor-Code: Ein Passkey mit Face ID ist schon Besitz + Biometrie.
+app.post('/api/passkey/unlock', strict, async (req, reply) => {
+  const { id, key } = req.body as { id?: string; key?: string };
+  if (!(await guard(req, reply))) return;
+  const kek = keyFrom(key);
+  const p = typeof id === 'string' && id ? registry.all().find((x) => registry.vault(x).hasPasskey(id)) : undefined;
+  if (!p) { failed(req); return reply.code(404).send({ error: 'Dieser Passkey ist bei Chorus nicht (mehr) hinterlegt.', unknown: true }); }
+  const c = ctxOf(p);
+  if (!c.vault.unlockWithPasskey(id!, kek)) { failed(req); return reply.code(401).send({ error: 'Passkey passt nicht.' }); }
+  newSession(reply, req, c.p.id, true);
+  return { ok: true, profileId: c.p.id };
+});
+
 app.post('/api/vault/recover', strict, async (req, reply) => {
   const { profileId, code, salt, key } = req.body as { profileId: string; code: string; salt: string; key: string };
   const c = profileFrom(profileId);
@@ -361,7 +375,7 @@ app.post('/api/logout', async (req, reply) => {
 // ---------- Ab hier nur angemeldet ----------
 // Entscheidend ist die Route, die wirklich ausgeführt wird, nicht die Adresse, wie sie jemand schreibt:
 // „/%61pi/chats“ landet beim selben Code wie „/api/chats“ und braucht deshalb dieselbe Anmeldung.
-const PUBLIC_ROUTES = new Set(['/api/state', '/api/vault/setup', '/api/vault/unlock', '/api/vault/recover', '/api/logout',
+const PUBLIC_ROUTES = new Set(['/api/state', '/api/vault/setup', '/api/vault/unlock', '/api/vault/recover', '/api/passkey/unlock', '/api/logout',
   // WebSocket prüft selbst und schließt mit 4401: so merkt die App nach einem Server-Neustart, dass sie sich neu anmelden muss,
   // statt bei einem 401 vor dem Verbindungsaufbau endlos alle 15 s neu zu verbinden (und solange keine Live-Nachrichten zu bekommen)
   '/api/ws']);
@@ -389,6 +403,19 @@ app.post('/api/vault/comfort', async (req) => {
   const c = C(req);
   c.vault.setComfort(!!on);
   return { comfort: c.vault.comfortMode };
+});
+
+// ---------- Passkeys verwalten ----------
+app.get('/api/passkeys', async (req) => ({ passkeys: C(req).vault.passkeys }));
+app.post('/api/passkeys', strict, async (req) => {
+  const { id, label, key } = req.body as { id?: string; label?: string; key?: string };
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{16,512}$/.test(id)) throw Object.assign(new Error('Ungültiger Passkey'), { statusCode: 400 });
+  C(req).vault.addPasskey(id, String(label ?? 'Passkey'), keyFrom(key));
+  return { passkeys: C(req).vault.passkeys };
+});
+app.delete('/api/passkeys/:id', async (req) => {
+  C(req).vault.removePasskey((req.params as { id: string }).id);
+  return { passkeys: C(req).vault.passkeys };
 });
 
 // ---------- Zwei-Faktor einrichten ----------

@@ -22,6 +22,8 @@ import { loadAccent } from '../bubbles';
 import { T, LANGS, lang, langChoice, locale, setLangChoice } from '../i18n';
 import { GifSetup } from './GifPicker';
 import { disableFaceId, enableFaceId, faceIdEnabled, faceIdSupported } from '../faceid';
+import { addPasskey, passkeySupported } from '../passkey';
+import type { PasskeyInfo } from '../api';
 import { LABS, labOn, setLab, type Lab } from '../labs';
 import type { GifSettings } from '../api';
 
@@ -207,6 +209,7 @@ export function Settings({ server, accounts, page: rawPage, wide, onGo, onBack, 
       );
       case 'security': return (
         <>
+          <PasskeySection pid={pid} name={me.name} />
           <FaceIdSection pid={pid} name={me.name} />
           <p className="ios-caption">{T('Zwei-Faktor')}</p>
           <div className="ios-card pad"><TwoFactor enabled={me.totp} profileId={pid} /></div>
@@ -504,7 +507,49 @@ function StealthToggle() {
   );
 }
 
-/** Face ID / Touch ID statt Passwort (Passkey mit PRF, nur dieses Gerät) */
+/** Passkeys: Anmelden mit Face ID / Touch ID auf allen Geräten, auf denen der Passkey synchronisiert ist */
+function PasskeySection({ pid, name }: { pid: string; name: string }) {
+  const [list, setList] = useState<PasskeyInfo[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { if (passkeySupported()) void api.passkeys().then((r) => setList(r.passkeys)).catch(() => setList([])); }, [pid]);
+  if (!list) return null;
+  const add = async () => {
+    setBusy(true); setMsg('');
+    try {
+      await addPasskey(pid, name, list.map((k) => k.id));
+      setList((await api.passkeys()).passkeys);
+      await disableFaceId(pid); // die alte Variante „nur dieses Gerät“ wird damit überflüssig
+      setMsg(T('Passkey angelegt. Auf dem Anmeldebildschirm jetzt „Mit Passkey anmelden“ tippen.'));
+    } catch (e: any) {
+      const m = e?.message;
+      setMsg(m === 'kein-prf' ? T('Dieser Passwort-Manager kann mit dem Passkey keine Daten entschlüsseln (z. B. Bitwarden bisher nicht). Bitte beim Anlegen „Passwörter“ (iCloud-Schlüsselbund) wählen. Auf dem iPhone: Einstellungen › Allgemein › AutoFill & Passwörter › „Passwörter“ einschalten.')
+        : m === 'bestaetigen' ? T('Passkey angelegt. Tippe noch einmal auf „Passkey hinzufügen“, um Face ID zu bestätigen.')
+        : m === 'schon-da' ? T('Auf diesem Gerät bzw. in diesem Passwort-Manager gibt es schon einen Passkey für Chorus.')
+        : m === 'abgebrochen' ? T('Abgebrochen.') : m ?? String(e));
+    } finally { setBusy(false); }
+  };
+  const remove = async (k: PasskeyInfo) => {
+    if (!confirm(T('Passkey „{0}“ entfernen? Damit kann man sich nicht mehr anmelden. Im Passwort-Manager kannst du ihn danach auch löschen.', k.label))) return;
+    setList((await api.removePasskey(k.id)).passkeys);
+  };
+  return (<>
+    <p className="ios-caption">{T('Passkeys (Face ID / Touch ID)')}</p>
+    <div className="ios-card pad stack">
+      <small className="muted">{T('Anmelden ohne Passwort, wie bei anderen Apps. Der Passkey wird im iCloud-Schlüsselbund gespeichert und gilt auf allen deinen Apple-Geräten. Dein Passwort bleibt zusätzlich gültig.')}</small>
+      {list.map((k) => (
+        <div key={k.id} className="row gap" style={{ alignItems: 'center' }}>
+          <span className="grow">🔐 {k.label}{k.lastUsed && <small className="muted"> · {T('zuletzt {0}', new Date(k.lastUsed).toLocaleDateString())}</small>}</span>
+          <button type="button" className="btn ghost" onClick={() => void remove(k)}>{T('Entfernen')}</button>
+        </div>
+      ))}
+      <button type="button" className="btn primary" disabled={busy} onClick={() => void add()}>{busy ? T('Einen Moment …') : T('Passkey hinzufügen')}</button>
+      {msg && <small className="muted">{msg}</small>}
+    </div>
+  </>);
+}
+
+/** Face ID / Touch ID statt Passwort (Passkey mit PRF, nur dieses Gerät) – alte Variante, nur noch zum Ausschalten sichtbar */
 function FaceIdSection({ pid, name }: { pid: string; name: string }) {
   const [ok, setOk] = useState<boolean | null>(null);
   const [on, setOn] = useState(false);
@@ -513,7 +558,7 @@ function FaceIdSection({ pid, name }: { pid: string; name: string }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   useEffect(() => { void faceIdSupported().then(setOk); void faceIdEnabled(pid).then(setOn); }, [pid]);
-  if (!ok) return null;
+  if (!ok || !on) return null;
   const turnOn = async () => {
     setBusy(true); setMsg('');
     try {
