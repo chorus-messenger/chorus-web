@@ -93,3 +93,26 @@ test('Tresor: Zwei-Faktor und vertraute Geräte', () => {
   assert.equal(v.totpSecret, null);
   assert.equal(v.isTrusted(tok), false);
 });
+
+test('Tresor: Passkey entsperrt, übersteht Passwortänderung, fällt bei Wiederherstellung weg', () => {
+  const d = dir();
+  const v = new Vault(d);
+  const code = v.setup('c2FsdA==', randomBytes(32));
+  const dek = v.key;
+  const pk = randomBytes(32);
+  v.addPasskey('cred-abcdefghijklmnop', 'iPhone', pk);
+  assert.equal(v.hasPasskey('cred-abcdefghijklmnop'), true);
+  v.changePassword('c2FsdDI=', randomBytes(32));
+
+  const v2 = new Vault(d);
+  assert.equal(v2.unlockWithPasskey('cred-abcdefghijklmnop', randomBytes(32)), false);
+  assert.equal(v2.unlockWithPasskey('andere-kennung-xyz', pk), false);
+  assert.equal(v2.unlocked, false);
+  assert.equal(v2.unlockWithPasskey('cred-abcdefghijklmnop', pk), true);
+  assert.deepEqual(v2.key, dek);
+  assert.ok(v2.passkeys[0].lastUsed);
+  assert.equal((v2.passkeys[0] as any).wrapped, undefined); // Liste verrät nichts Verpacktes
+
+  assert.equal(v2.recover(code, 'c2FsdDM=', randomBytes(32)), true);
+  assert.equal(v2.passkeys.length, 0);
+});

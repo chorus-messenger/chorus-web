@@ -1599,6 +1599,8 @@ html.font-scaled .day-float { font-size: calc(12px * var(--font-scale)); }
 .bday-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .results-head-li { list-style: none; }
 .faceid-btn { margin-bottom: 2px; }
+/* Benutzername nur für Passwort-Manager: vorhanden und „sichtbar“ im Sinne der Manager, aber ohne Platz und Klick */
+.pm-user { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; opacity: .01; pointer-events: none; }
 
 /* ===== Große Bildschirme: Bedienung (Hover-Leiste, Mehrfachauswahl, Vorschau in der Liste) ===== */
 .hover-actions { align-items: center; background: var(--bg); border-radius: 999px; padding: 2px 4px !important; box-shadow: 0 1px 6px rgba(0,0,0,.12); }

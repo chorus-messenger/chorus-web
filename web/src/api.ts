@@ -89,8 +89,11 @@ export interface Poll {
 export interface LinkPreview { url: string; title: string | null; description: string | null; image: string | null; site: string | null; author?: string | null; video?: boolean }
 export interface PublicProfile {
   id: string; name: string; initialized: boolean; invite: boolean; totp: boolean; avatar: string | null;
+  /** Mindestens ein Passkey hinterlegt (Anmelden mit Face ID / Touch ID) */
+  passkey?: boolean;
   kdf: { alg: string; iterations: number; salt: string } | null;
 }
+export interface PasskeyInfo { id: string; label: string; createdAt: string; lastUsed?: string }
 export interface ProfileInfo extends PublicProfile { admin: boolean; createdAt: string; online: boolean }
 export interface ServerState {
   version: string; networks: Network[]; profiles: PublicProfile[]; authed: boolean;
@@ -156,7 +159,7 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   });
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
   if (!r.ok) {
-    if (r.status === 401 && !url.startsWith('/api/vault')) window.dispatchEvent(new Event('inbox:unauthorized'));
+    if (r.status === 401 && !url.startsWith('/api/vault') && !url.startsWith('/api/passkey/')) window.dispatchEvent(new Event('inbox:unauthorized'));
     // Fastify-Rahmenfehler liefern error: "Bad Request" und den eigentlichen Grund in message
     const generic = !data?.error || /^(Bad Request|Not Found|Internal Server Error|Payload Too Large)$/i.test(data.error);
     throw new ApiError(r.status, serverText((generic && data?.message) || data?.error || `${r.status} ${r.statusText}`.trim()), data);
@@ -233,6 +236,10 @@ export const api = {
   totpDisable: (code: string) => req<{ ok: true }>('POST', '/api/2fa/disable', { code }),
   recover: (profileId: string, code: string, salt: string, key: string) => req('POST', '/api/vault/recover', { profileId, code, salt, key }),
   changePassword: (salt: string, key: string, oldKey: string) => req('POST', '/api/vault/password', { salt, key, oldKey }),
+  passkeys: () => req<{ passkeys: PasskeyInfo[] }>('GET', '/api/passkeys'),
+  addPasskey: (id: string, label: string, key: string) => req<{ passkeys: PasskeyInfo[] }>('POST', '/api/passkeys', { id, label, key }),
+  removePasskey: (id: string) => req<{ passkeys: PasskeyInfo[] }>('DELETE', `/api/passkeys/${encodeURIComponent(id)}`),
+  passkeyUnlock: (id: string, key: string) => req<{ ok: true; profileId: string }>('POST', '/api/passkey/unlock', { id, key }),
   setComfort: (on: boolean) => req<{ comfort: boolean }>('POST', '/api/vault/comfort', { on }),
   logout: () => req('POST', '/api/logout'),
 

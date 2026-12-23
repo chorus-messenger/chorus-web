@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { disableFaceId, faceIdEnabled, unlockWithFaceId } from '../faceid';
+import { passkeySupported, signInWithPasskey } from '../passkey';
 import { api, type PublicProfile, type ServerState } from '../api';
 import { deriveKey, keyStore, lastProfile, newSalt, trustStore } from '../keys';
 import { Avatar } from './Rail';
@@ -55,6 +56,24 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
       else setErr(e.message ?? String(e));
     } finally { setBusy(false); }
   };
+
+  // Passkey (geräteübergreifend, wählt das Profil selbst): Knopf, sobald irgendein Profil einen hat
+  const passkeyOk = useMemo(() => passkeySupported(), []);
+  const showPasskey = passkeyOk && (mode === 'pick' ? profiles.some((p) => p.passkey) : mode === 'unlock' && !!profile?.passkey && !keyless);
+  const passkeyLogin = async () => {
+    setErr(''); setBusy(true);
+    try {
+      const pid = await signInWithPasskey();
+      lastProfile.set(pid); onDone();
+    } catch (e: any) {
+      const m = e?.message;
+      if (m === 'abgebrochen') setErr('');
+      else if (m === 'kein-prf') setErr(T('Dieser Passkey kann Chorus nicht entschlüsseln. Bitte einen Passkey aus „Passwörter“ (iCloud-Schlüsselbund) wählen oder mit Passwort anmelden.'));
+      else if (m === 'unbekannt') setErr(T('Dieser Passkey ist bei Chorus nicht mehr hinterlegt. Bitte mit Passwort anmelden und ihn in den Einstellungen neu anlegen.'));
+      else setErr(m ?? String(e));
+    } finally { setBusy(false); }
+  };
+  const passkeyBtn = showPasskey && <button type="button" className="btn wide faceid-btn" disabled={busy} onClick={passkeyLogin}>🔐 {T('Mit Passkey anmelden')}</button>;
 
   const needOtp = mode === 'unlock' && !!profile?.totp;
   const needInvite = mode === 'setup' && !!profile?.invite;
@@ -143,6 +162,8 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
               </button>
             ))}
           </div>
+          {passkeyBtn}
+          {err && <div className="error">{err}</div>}
         </div>
       </div>
     );
@@ -156,12 +177,12 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
 
   return (
     <div className="lock">
-      <form className="lock-card" onSubmit={submit}>
+      <form className="lock-card" id="chorus-login" name="login" method="post" action="/" onSubmit={submit}>
         <Logo />
         {mode === 'setup' && first && <>
           <h1>{T('Willkommen bei Chorus')}</h1>
           <p>{T('Lege dein Profil an. Mit deinem Passwort werden deine Chats und Zugangsdaten verschlüsselt. Ohne dieses Passwort kann niemand sie lesen, auch nicht der Server.')}</p>
-          <input className="input" placeholder={T('Dein Name')} value={name} onChange={(e) => setName(e.target.value)} autoFocus autoComplete="nickname" />
+          <input className="input" placeholder={T('Dein Name')} id="username" name="username" value={name} onChange={(e) => setName(e.target.value)} autoFocus autoComplete="username" />
         </>}
         {mode === 'setup' && !first && profile && <>
           {switcher}
@@ -180,12 +201,16 @@ export function Lock({ state, savedKey, onDone }: { state: ServerState; savedKey
           <p>{T('Gib deinen Wiederherstellungscode ein und lege ein neues Passwort fest.')}{profile?.totp ? T(' Die Zwei-Faktor-Anmeldung wird dabei ausgeschaltet. Richte sie danach neu ein.') : ''}</p>
           <input className="input" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
         </>}
-        {profile && <input type="text" name="username" autoComplete="username" value={profile.name} readOnly hidden />}
-        {mode === 'unlock' && faceOn && !keyless && <button type="button" className="btn wide faceid-btn" disabled={busy} onClick={faceUnlock}>🔐 {T('Mit Face ID / Touch ID entsperren')}</button>}
-        {!(mode === 'unlock' && keyless) && <input className="input" type="password" placeholder={mode === 'unlock' ? T('Passwort') : T('Neues Passwort')} value={pw}
+        {/* Benutzername für Passwort-Manager (Bitwarden, iCloud): echtes Feld, nur unsichtbar. Mit „hidden“/display:none
+            übergehen viele Manager das Formular oder speichern ohne Namen und schlagen den Eintrag später nicht vor. */}
+        {profile && <input className="pm-user" type="text" id="username" name="username" autoComplete="username" value={profile.name} readOnly tabIndex={-1} aria-hidden="true" />}
+        {passkeyBtn}
+        {mode === 'unlock' && faceOn && !keyless && !showPasskey && <button type="button" className="btn wide faceid-btn" disabled={busy} onClick={faceUnlock}>🔐 {T('Mit Face ID / Touch ID entsperren')}</button>}
+        {!(mode === 'unlock' && keyless) && <input className="input" type="password" id={mode === 'unlock' ? 'current-password' : 'new-password'} name={mode === 'unlock' ? 'password' : 'new-password'}
+          aria-label={mode === 'unlock' ? T('Passwort') : T('Neues Passwort')} placeholder={mode === 'unlock' ? T('Passwort') : T('Neues Passwort')} value={pw}
           onChange={(e) => setPw(e.target.value)} autoFocus={mode === 'unlock' || (mode === 'setup' && !first && !needInvite)} autoComplete={mode === 'unlock' ? 'current-password' : 'new-password'} />}
-        {(mode === 'setup' || mode === 'recover') && <input className="input" type="password" placeholder={T('Passwort wiederholen')} value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />}
-        {needOtp && <input className="input otp-input" inputMode="numeric" pattern="[0-9 ]*" maxLength={7} placeholder={T('Code (6 Ziffern)')}
+        {(mode === 'setup' || mode === 'recover') && <input className="input" type="password" id="confirm-password" name="confirm-password" aria-label={T('Passwort wiederholen')} placeholder={T('Passwort wiederholen')} value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />}
+        {needOtp && <input className="input otp-input" id="one-time-code" name="one-time-code" inputMode="numeric" pattern="[0-9 ]*" maxLength={7} placeholder={T('Code (6 Ziffern)')}
           value={otp} onChange={(e) => setOtp(e.target.value)} autoComplete="one-time-code" autoFocus={keyless} />}
         {!(mode === 'unlock' && keyless) && !(mode === 'unlock' && faceOn) && <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {needOtp ? T('Diesem Gerät 30 Tage vertrauen') : T('Auf diesem Gerät angemeldet bleiben')}</label>}
         {err && <div className="error">{err}</div>}
