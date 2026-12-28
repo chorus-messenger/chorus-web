@@ -2233,3 +2233,5 @@ html.touch .settings-page { top: var(--vvt, 0); }
 @media (min-width: 640px) { .msg-menu:has(.emoji-picker) { width: 380px; overflow-x: hidden; } }
 .nav-logo { flex: none; display: block; }
 .nav-edit-ic .nav-logo { color: var(--ink-2); }
+.kb-diag { position: fixed; left: 8px; top: calc(var(--vvt, 0px) + var(--safe-t, 0px) + 4px); z-index: 2000; pointer-events: none; white-space: pre; font: 11px/1.35 ui-monospace, Menlo, monospace;
+  background: rgba(0, 0, 0, .78); color: #7CFC9A; padding: 6px 8px; border-radius: 8px; }

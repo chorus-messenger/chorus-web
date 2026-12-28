@@ -14,6 +14,7 @@ export const LABS = [
   { id: 'gifs', title: T('GIFs senden'), hint: T('„GIF senden“ im Plus-Menü') },
   { id: 'stats', title: T('Statistik'), hint: T('Mit wem du schreibst, Jahresrückblick (unter „Meins“)') },
   { id: 'email', title: T('E-Mail'), hint: T('E-Mail-Postfächer (IMAP/SMTP) als Messenger hinzufügen'), off: true },
+  { id: 'kbdebug', title: T('Tastatur-Diagnose'), hint: T('Zeigt oben Messwerte zur Bildschirmtastatur (für die Fehlersuche am iPad)'), off: true },
 ] as const;
 export type Lab = (typeof LABS)[number]['id'];
 

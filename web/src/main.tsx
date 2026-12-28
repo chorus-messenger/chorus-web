@@ -53,7 +53,14 @@ if (touchDevice) document.documentElement.classList.add('touch');
 if (vv && touchDevice) {
   const root = document.documentElement;
   let maxH = vv.height;
-  const orient = () => (window.innerWidth > window.innerHeight ? 'l' : 'p');
+  // Ausrichtung vom Bildschirm, nicht vom Fenster: am iPad hochkant schrumpft das Fenster mit offener Tastatur so weit,
+  // dass es breiter als hoch ist. Das galt vorher als „Drehen“, setzte die volle Höhe auf die kleine Höhe zurück
+  // und die App hielt die Tastatur danach für geschlossen (Eingabe verdeckt).
+  const orient = () => {
+    const t = screen.orientation?.type;
+    if (t) return t.startsWith('landscape') ? 'l' : 'p';
+    return Math.abs(Number(window.orientation) || 0) === 90 ? 'l' : 'p';
+  };
   const kbKey = () => `inbox:kbh:${orient()}`;
   // Tastaturhöhe merken: Beim nächsten Fokus gleitet die App sofort mit der Tastatur nach oben,
   // statt erst nach dem Einblenden (iOS meldet die neue Höhe erst, wenn die Tastatur schon steht).
@@ -67,7 +74,7 @@ if (vv && touchDevice) {
   const set = (h: number, kbd: boolean) => {
     root.style.setProperty('--vvh', `${Math.round(h)}px`);
     root.classList.toggle('kbd', kbd);
-    if (!kbd) root.style.setProperty('--vvt', '0px'); // ohne Tastatur ist die App immer oben bündig
+    if (!kbd && !typing()) root.style.setProperty('--vvt', '0px'); // ohne Tastatur ist die App immer oben bündig
   };
   const pinTop = () => { if (window.scrollY || document.documentElement.scrollTop) window.scrollTo(0, 0); };
   const learn = () => {
@@ -155,16 +162,32 @@ if (vv && touchDevice) {
   const reorient = () => { maxH = 0; kbH = Number(localStorage.getItem(kbKey())) || 0; setTimeout(fit, 300); };
   window.addEventListener('orientationchange', reorient);
   let lastO = orient();
-  window.addEventListener('resize', () => { if (orient() !== lastO) { lastO = orient(); reorient(); } else if (!typing()) fit(); });
+  window.addEventListener('resize', () => { if (orient() !== lastO) { lastO = orient(); reorient(); } else fit(); });
   // Verschwindet das fokussierte Feld aus der Seite (Aufnahme, Chatwechsel), meldet Safari kein focusout.
   // Solange die App „Tastatur offen“ annimmt, deshalb kurz nachsehen, ob noch ein Textfeld den Fokus hat.
   window.setInterval(() => { if (root.classList.contains('kbd') && !typing()) { learn(); fit(); } }, 700);
   vv.addEventListener('resize', fit);
   vv.addEventListener('scroll', fit);
   // Safari scrollt beim Fokus manchmal das Fenster selbst (trotz overflow hidden): ohne Tastatur sofort zurück
-  window.addEventListener('scroll', () => { if (!root.classList.contains('kbd')) pinTop(); }, { passive: true });
+  // (nur ohne Textfeld im Fokus: sonst zeigt Safari damit gerade das Eingabefeld über der Tastatur)
+  window.addEventListener('scroll', () => { if (!root.classList.contains('kbd') && !typing()) pinTop(); }, { passive: true });
   fit();
   requestAnimationFrame(() => root.classList.add('vv-ready'));
+  // Labor „Tastatur-Diagnose“: Messwerte oben links einblenden (für Fehlersuche am echten Gerät)
+  let diag: HTMLDivElement | null = null;
+  window.setInterval(() => {
+    let on = false;
+    try { on = !!JSON.parse(localStorage.getItem('inbox:labs') ?? '{}')?.kbdebug; } catch { /* aus */ }
+    if (!on) { diag?.remove(); diag = null; return; }
+    if (!diag) { diag = document.createElement('div'); diag.className = 'kb-diag'; document.body.appendChild(diag); }
+    const cs = getComputedStyle(root);
+    diag.textContent = [
+      `o=${orient()} so=${screen.orientation?.type ?? '-'} win=${innerWidth}×${innerHeight}`,
+      `vv=${Math.round(vv.width)}×${Math.round(vv.height)} top=${Math.round(vv.offsetTop)} sy=${Math.round(scrollY)}`,
+      `maxH=${Math.round(maxH)} kbH=${kbH} diff=${Math.round(maxH - vv.height)} sess=${Math.round(sessionMax)}`,
+      `kbd=${root.classList.contains('kbd')} typing=${typing()} --vvh=${cs.getPropertyValue('--vvh')} --vvt=${cs.getPropertyValue('--vvt')}`,
+    ].join('\n');
+  }, 250);
 }
 
 /** Stürzt die Oberfläche ab, nicht leer stehen bleiben: einmal automatisch neu laden, danach einen Knopf zeigen */
