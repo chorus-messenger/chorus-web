@@ -1461,5 +1461,7 @@
  "Passkeys (Face ID / Touch ID)": "Passkeys (Face ID / Touch ID)",
  "Anmelden ohne Passwort, wie bei anderen Apps. Der Passkey wird im iCloud-Schlüsselbund gespeichert und gilt auf allen deinen Apple-Geräten. Dein Passwort bleibt zusätzlich gültig.": "Sign in without a password, like in other apps. The passkey is stored in iCloud Keychain and works on all your Apple devices. Your password keeps working too.",
  "zuletzt {0}": "last used {0}",
- "Passkey hinzufügen": "Add passkey"
+ "Passkey hinzufügen": "Add passkey",
+ "Tastatur-Diagnose": "Keyboard diagnostics",
+ "Zeigt oben Messwerte zur Bildschirmtastatur (für die Fehlersuche am iPad)": "Shows on-screen keyboard measurements at the top (for troubleshooting on iPad)"
 }
