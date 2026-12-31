@@ -38,6 +38,11 @@ export interface EmailConfig {
   address: string; name?: string; user?: string; imapHost: string; imapPort?: number; smtpHost: string; smtpPort?: number;
   signature?: string; hideSignatures?: string[]; hideBulk?: boolean; days?: number;
 }
+/** Abwesenheit: automatische Antworten in allen Chats */
+export interface AwayState {
+  on: boolean; from: number | null; until: number | null; windowH: number; which: string; how: string; groups: boolean;
+  active?: boolean; log?: { chatId: string; title: string; text: string; ts: number }[];
+}
 export interface Autopilot {
   on: boolean; max: number; used: number; note: string; mark: boolean;
   trigger?: 'me' | 'direct' | 'all'; only?: string[]; rule?: string; style?: 'me' | 'short' | 'creative';
@@ -357,6 +362,8 @@ export const api = {
     f.net ? `&net=${f.net}` : ''}${f.after ? `&after=${f.after}` : ''}${f.from ? `&from=${f.from}` : ''}${f.kind ? `&kind=${f.kind}` : ''}`),
 
   ai: {
+    away: () => req<AwayState>('GET', '/api/away'),
+    setAway: (patch: Partial<AwayState> & { reset?: boolean }) => req<AwayState>('PUT', '/api/away', patch),
     settings: () => req<AiSettings>('GET', '/api/ai/settings'),
     save: (patch: Record<string, string | null>) => req<AiSettings>('PUT', '/api/ai/settings', patch),
     voices: () => req<Voice[]>('GET', '/api/ai/voices'),

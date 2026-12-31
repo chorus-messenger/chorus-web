@@ -35,6 +35,7 @@ import { Storage, StorageError, type Target } from './storage.js';
 import { Organize, eventIcs, localToUtc } from './organize.js';
 import { GifError, fetchGif, gifPublic, gifSettings, searchGifs, setGifSettings } from './gifs.js';
 import { AutopilotRunner } from './autopilot.js';
+import { AwayRunner } from './away.js';
 import { Translator, guessLang } from './translate.js';
 import { Planner } from './planner.js';
 import { toMp3, editVideo, parseVideoEdit } from './audio.js';
@@ -65,6 +66,7 @@ interface Ctx {
   hub: Hub | null;
   ai: Ai | null;
   autopilot: AutopilotRunner | null;
+  away: AwayRunner | null;
   translator: Translator | null;
   planner: Planner | null;
   contactsTimer?: ReturnType<typeof setInterval>;
@@ -77,7 +79,7 @@ function ctxOf(p: ProfileEntry): Ctx {
   let c = ctxs.get(p.id);
   if (c) { c.p = p; return c; }
   const vault = registry.vault(p);
-  const ctx: Ctx = { p, vault, hub: null, ai: null, autopilot: null, translator: null, planner: null, sockets: new Set(), pendingTotp: null, lastTotpStep: 0 };
+  const ctx: Ctx = { p, vault, hub: null, ai: null, autopilot: null, away: null, translator: null, planner: null, sockets: new Set(), pendingTotp: null, lastTotpStep: 0 };
   vault.onUnlock(async (dek) => {
     const dir = registry.dirOf(ctx.p);
     const store = new Store(dir, dek);
@@ -85,6 +87,8 @@ function ctxOf(p: ProfileEntry): Ctx {
     ctx.hub = hub;
     ctx.ai = new Ai(store);
     ctx.autopilot = new AutopilotRunner(hub, ctx.ai);
+    ctx.away?.stop();
+    ctx.away = new AwayRunner(hub, ctx.ai);
     ctx.translator = new Translator(hub, ctx.ai);
     ctx.planner?.stop();
     ctx.planner = new Planner(hub, (title, body, chatId) => pushUnlessOpen(ctx, (only, skip) => push.send(store, { title, body, chatId, tag: 'reminder-' + chatId }, only, skip)),
@@ -497,7 +501,7 @@ app.delete('/api/profiles/:id', async (req) => {
   if (id === C(req).p.id) throw Object.assign(new Error('Du kannst dein eigenes Profil nicht löschen'), { statusCode: 400 });
   const other = ctxs.get(id);
   if (other) {
-    other.planner?.stop(); clearInterval(other.contactsTimer); await other.hub?.stopAll(); other.hub?.store.close();
+    other.planner?.stop(); other.away?.stop(); clearInterval(other.contactsTimer); await other.hub?.stopAll(); other.hub?.store.close();
     for (const ws of other.sockets) ws.close(4401, 'Profil gelöscht');
     ctxs.delete(id);
   }
@@ -775,6 +779,9 @@ function needAi(req: FastifyRequest, chatId: string) {
 }
 app.get('/api/ai/settings', async (req) => A(req).publicSettings());
 app.put('/api/ai/settings', async (req) => A(req).update(req.body as any));
+/** Abwesenheit: automatische Antworten in allen Chats */
+app.get('/api/away', async (req) => C(req).away!.state());
+app.put('/api/away', async (req) => C(req).away!.update((req.body ?? {}) as any));
 app.get('/api/ai/voices', async (req) => A(req).voices());
 app.get('/api/ai/openai-models', async (req) => A(req).openaiModels());
 app.post('/api/chats/:id/ai', async (req) => {
