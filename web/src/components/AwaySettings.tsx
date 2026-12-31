@@ -15,6 +15,7 @@ const PRESETS: { label: string; which: string; how: string; windowH: number; gro
 
 /** datetime-local ↔ ms (lokale Zeit des Geräts) */
 const toLocal = (ms: number | null) => { if (!ms) return ''; const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const DT = { width: '100%', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', appearance: 'none', WebkitAppearance: 'none', textAlign: 'left' } as const;
 const fromLocal = (v: string) => (v ? new Date(v).getTime() : null);
 
 /** Einstellungen → Abwesenheit */
@@ -63,14 +64,13 @@ export function AwaySection() {
         <select className="input" value={s.windowH} onChange={(e) => edit({ windowH: Number(e.target.value) })}>
           {[1, 6, 24, 72].map((h) => <option key={h} value={h}>{h === 1 ? T('1 Stunde') : T('{0} Stunden', h)}</option>)}
         </select></label>
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <label className="field grow"><span>{T('Von (leer = sofort)')}</span>
-          <input className="input" type="datetime-local" value={toLocal(s.from)} onChange={(e) => edit({ from: fromLocal(e.target.value) })} /></label>
-        <label className="field grow"><span>{T('Bis (leer = bis zum Ausschalten)')}</span>
-          <input className="input" type="datetime-local" value={toLocal(s.until)} onChange={(e) => edit({ until: fromLocal(e.target.value) })} /></label>
-      </div>
+      {/* iOS gibt datetime-local eine feste Mindestbreite: ohne appearance und min-width ragt es aus dem Bildschirm */}
+      <label className="field" style={{ minWidth: 0 }}><span>{T('Von (leer = sofort)')}</span>
+        <input className="input" style={DT} type="datetime-local" value={toLocal(s.from)} onChange={(e) => edit({ from: fromLocal(e.target.value) })} /></label>
+      <label className="field" style={{ minWidth: 0 }}><span>{T('Bis (leer = bis zum Ausschalten)')}</span>
+        <input className="input" style={DT} type="datetime-local" value={toLocal(s.until)} onChange={(e) => edit({ until: fromLocal(e.target.value) })} /></label>
       <div className="field"><span>{T('Antworten nach')}</span>
-        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <select className="input" style={{ width: 'auto' }} value={s.delayMin === s.delayMax ? 'fix' : 'rnd'}
             onChange={(e) => edit(e.target.value === 'fix' ? { delayMax: s.delayMin } : { delayMax: Math.max(s.delayMax, s.delayMin + 5) })}>
             <option value="fix">{T('genau')}</option><option value="rnd">{T('zufällig zwischen')}</option>
