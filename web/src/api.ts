@@ -40,7 +40,7 @@ export interface EmailConfig {
 }
 /** Abwesenheit: automatische Antworten in allen Chats */
 export interface AwayState {
-  on: boolean; from: number | null; until: number | null; windowH: number; which: string; how: string; groups: boolean;
+  on: boolean; from: number | null; until: number | null; windowH: number; which: string; how: string; groups: boolean; delayMin: number; delayMax: number;
   active?: boolean; log?: { chatId: string; title: string; text: string; ts: number }[];
 }
 export interface Autopilot {

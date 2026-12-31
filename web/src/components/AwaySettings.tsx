@@ -4,11 +4,11 @@ import { useAi } from '../aiState';
 import { T } from '../i18n';
 
 /** Vorlagen zum schnellen Ausfüllen */
-const PRESETS: { label: string; which: string; how: string; windowH: number; groups: boolean }[] = [
-  { label: T('Neujahr'), windowH: 6, groups: true,
+const PRESETS: { label: string; which: string; how: string; windowH: number; groups: boolean; delayMin: number; delayMax: number }[] = [
+  { label: T('Neujahr'), windowH: 6, groups: true, delayMin: 5, delayMax: 30,
     which: T('Nur reine Neujahrsgrüße und Glückwünsche zum neuen Jahr. Nicht antworten, wenn zusätzlich eine Frage oder etwas anderes drinsteht.'),
     how: T('Herzlich bedanken und ebenfalls ein frohes neues Jahr wünschen, kurz und persönlich, gern mit einem passenden Emoji.') },
-  { label: T('Urlaub'), windowH: 24, groups: false,
+  { label: T('Urlaub'), windowH: 24, groups: false, delayMin: 2, delayMax: 2,
     which: T('Jede Nachricht, die eine Antwort von mir erwartet.'),
     how: T('Freundlich sagen, dass ich gerade im Urlaub bin und mich danach melde.') },
 ];
@@ -28,7 +28,7 @@ export function AwaySection() {
   const edit = (p: Partial<AwayState>) => { setS({ ...s, ...p }); setDirty(true); setMsg(''); };
   const save = async (p: Partial<AwayState> = {}) => {
     try {
-      const n = await api.ai.setAway({ on: s.on, from: s.from, until: s.until, windowH: s.windowH, which: s.which, how: s.how, groups: s.groups, ...p });
+      const n = await api.ai.setAway({ on: s.on, from: s.from, until: s.until, windowH: s.windowH, which: s.which, how: s.how, groups: s.groups, delayMin: s.delayMin, delayMax: s.delayMax, ...p });
       setS(n); setDirty(false); setMsg(T('Gespeichert.'));
     } catch (e: any) { setMsg(e.message); }
   };
@@ -51,7 +51,7 @@ export function AwaySection() {
 
     <p className="ios-caption">{T('Vorlage')}</p>
     <div className="row" style={{ gap: 8, flexWrap: 'wrap', padding: '0 4px 8px' }}>
-      {PRESETS.map((p) => <button key={p.label} className="btn small ghost" onClick={() => edit({ which: p.which, how: p.how, windowH: p.windowH, groups: p.groups })}>{p.label}</button>)}
+      {PRESETS.map((p) => <button key={p.label} className="btn small ghost" onClick={() => edit({ which: p.which, how: p.how, windowH: p.windowH, groups: p.groups, delayMin: p.delayMin, delayMax: p.delayMax })}>{p.label}</button>)}
     </div>
 
     <div className="ios-card pad stack" style={{ gap: 12 }}>
@@ -69,6 +69,19 @@ export function AwaySection() {
         <label className="field grow"><span>{T('Bis (leer = bis zum Ausschalten)')}</span>
           <input className="input" type="datetime-local" value={toLocal(s.until)} onChange={(e) => edit({ until: fromLocal(e.target.value) })} /></label>
       </div>
+      <div className="field"><span>{T('Antworten nach')}</span>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <select className="input" style={{ width: 'auto' }} value={s.delayMin === s.delayMax ? 'fix' : 'rnd'}
+            onChange={(e) => edit(e.target.value === 'fix' ? { delayMax: s.delayMin } : { delayMax: Math.max(s.delayMax, s.delayMin + 5) })}>
+            <option value="fix">{T('genau')}</option><option value="rnd">{T('zufällig zwischen')}</option>
+          </select>
+          <input className="input" type="number" min={0} max={720} style={{ width: 80 }} value={s.delayMin}
+            onChange={(e) => { const v = Math.max(0, Number(e.target.value) || 0); edit(s.delayMin === s.delayMax ? { delayMin: v, delayMax: v } : { delayMin: v }); }} />
+          {s.delayMin !== s.delayMax && <><span>{T('und')}</span>
+            <input className="input" type="number" min={0} max={720} style={{ width: 80 }} value={s.delayMax} onChange={(e) => edit({ delayMax: Math.max(0, Number(e.target.value) || 0) })} /></>}
+          <span>{T('Minuten')}</span>
+        </div>
+      </div>
       <label className="row" style={{ gap: 10, alignItems: 'center' }}>
         <input type="checkbox" className="switch" checked={s.groups} onChange={(e) => edit({ groups: e.target.checked })} />
         <span>{T('Auch in Gruppen (eine Antwort pro Gruppe)')}</span>
@@ -78,7 +91,7 @@ export function AwaySection() {
         {msg && <small className="muted">{msg}</small>}
       </div>
     </div>
-    <p className="ios-foot">{T('Jeder Chat bekommt höchstens eine Antwort, solange die Abwesenheit an ist. Hast du dort schon selbst geschrieben, passiert nichts. Die KI sieht nur die Nachrichten aus dem Lesefenster, höchstens 10 je Chat. Einzelchats: Antwort 2 Minuten nach der letzten Nachricht. Gruppen: 10 Minuten nach der ersten. Stumme und archivierte Chats, Kanäle, E-Mail und Chats mit eigenem Autobot werden übersprungen.')}</p>
+    <p className="ios-foot">{T('Jeder Chat bekommt höchstens eine Antwort, solange die Abwesenheit an ist. Hast du dort schon selbst geschrieben, passiert nichts. Die KI sieht nur die Nachrichten aus dem Lesefenster, höchstens 10 je Chat. Die Wartezeit zählt im Einzelchat ab der letzten Nachricht, in Gruppen ab der ersten. Stumme und archivierte Chats, Kanäle, E-Mail und Chats mit eigenem Autobot werden übersprungen.')}</p>
 
     {!!s.log?.length && <>
       <p className="ios-caption">{T('Automatisch beantwortet')}</p>
