@@ -446,15 +446,6 @@ export class Hub {
     return { pending: tmp, done };
   }
 
-  /** KI-Nachricht kennzeichnen: 🤖 als eigene Reaktion (Telegram erlaubt 🤖 nicht als Reaktion, dort steht es im Text) */
-  async markBot(m: Message | null | undefined) {
-    if (!m) return;
-    const chat = this.store.getChat(m.chatId);
-    if (!chat || chat.network === 'telegram') return;
-    await new Promise((r) => setTimeout(r, 800));
-    await this.react(m.id, '🤖').catch((e) => console.error('[bot-reaktion]', e?.message ?? e));
-  }
-
   /** Erlaubte Reaktionen eines Chats (null = beliebige) */
   async allowedReactions(chatId: string): Promise<string[] | null> {
     const chat = this.chatOrThrow(chatId);
