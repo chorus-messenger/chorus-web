@@ -49,10 +49,8 @@ export class AutopilotRunner {
       if (!chat || !a?.on || !chat.aiEnabled || a.used >= a.max) return;
       const text = await this.ai.autoReply(chatId, a.note, a.max - a.used, { rule: a.rule, style: a.style, group: chat.kind === 'group', trigger: a.trigger });
       if (!text) { console.log(`[autopilot] ${chatId}: KI sieht keinen Antwortbedarf`); return; }
-      // Kennzeichnung: 🤖 als Reaktion auf die eigene Nachricht; Telegram erlaubt 🤖 nicht als Reaktion, dort „– 🤖“ anhängen
-      const suffix = a.mark && chat.network === 'telegram';
-      const sent = await this.hub.sendText(chatId, suffix ? `${text} – 🤖` : text);
-      if (a.mark && !suffix) await this.hub.markBot(sent);
+      // Keine 🤖-Kennzeichnung mehr (Wayne, 2026-12-31)
+      await this.hub.sendText(chatId, text);
       const used = a.used + 1;
       this.set(chatId, { ...a, used, on: used < a.max });
     } catch (e: any) {

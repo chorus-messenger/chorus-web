@@ -601,12 +601,6 @@ app.get('/api/chats/:id/messages', async (req) => {
 });
 app.post('/api/chats/:id/history', async (req) => { await H(req).loadHistory((req.params as any).id); return { ok: true }; });
 /** Senden, bei eingeschalteter Live-Übersetzung in der Sprache des Chatpartners; das deutsche Original bleibt sichtbar */
-/** Endet ein Text auf 🤖 (KI-Vorschlag, „Schreib für mich“), wird das Zeichen zur Reaktion statt zum Text */
-const BOT_MARK = /\s*[–-]?\s*🤖\s*$/u;
-function splitBotMark(text: string): { text: string; bot: boolean } {
-  const rest = text.replace(BOT_MARK, '').trim();
-  return rest && rest !== text.trim() ? { text: rest, bot: true } : { text, bot: false };
-}
 /** Sprache, in die eigene Nachrichten in diesem Chat übersetzt werden, oder null */
 function outLang(h: Hub, id: string, mine: string): string | null {
   const chat = h.store.getChat(id);
@@ -615,19 +609,14 @@ function outLang(h: Hub, id: string, mine: string): string | null {
   const tr = src?.translate;
   return tr?.on && tr.out !== false && tr.lang && tr.lang !== mine && tr.langName && src?.aiEnabled ? tr.langName : null;
 }
-async function sendMaybeTranslated(h: Hub, ai: Ai, id: string, raw: string, replyTo: string | null, translate: boolean) {
-  const chat = h.store.getChat(id);
-  const { text, bot } = splitBotMark(raw);
-  const tg = chat?.network === 'telegram';
-  const out = (t: string) => (bot && tg ? `${t} – 🤖` : t);
+async function sendMaybeTranslated(h: Hub, ai: Ai, id: string, text: string, replyTo: string | null, translate: boolean) {
   const langName = translate ? outLang(h, id, ai.lang) : null;
   let m: Message | null;
   if (langName) {
     const t = await ai.translateOut(id, text, langName);
-    m = await h.sendText(id, out(t), replyTo);
+    m = await h.sendText(id, t, replyTo);
     if (m) { const u = h.store.patchMessage(m.id, { translation: text }); if (u) { m = u; h.emit({ type: 'message', message: u }); } }
-  } else m = await h.sendText(id, out(text), replyTo);
-  if (bot) void h.markBot(m);
+  } else m = await h.sendText(id, text, replyTo);
 }
 app.post('/api/chats/:id/send', async (req) => {
   const { text, replyTo, translate } = req.body as { text: string; replyTo?: string | null; translate?: boolean };
@@ -1145,8 +1134,7 @@ app.post('/api/chats/:id/ai/voice', async (req) => {
   if (preview) return { audio: mp3.toString('base64'), mime: 'audio/mpeg' };
   const h = H(req);
   // Das MP3 direkt übergeben: sendFile kodiert ohnehin je Messenger (Opus bzw. Signal M4A) – sonst zweimal verlustbehaftet
-  const { done } = await h.sendFile(id, { data: mp3, name: 'sprachnachricht.mp3', mime: 'audio/mpeg', voice: true, durationSec: 0 }, undefined, replyTo || null);
-  void done.then((m) => h.markBot(m)); // KI-Stimme: immer mit 🤖 kennzeichnen
+  await h.sendFile(id, { data: mp3, name: 'sprachnachricht.mp3', mime: 'audio/mpeg', voice: true, durationSec: 0 }, undefined, replyTo || null);
   return { ok: true };
 });
 app.post('/api/messages/:id/transcribe', async (req) => {

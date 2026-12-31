@@ -6,8 +6,6 @@ import { useAi } from '../aiState';
 import { Icon } from './Icon';
 import { T } from '../i18n';
 
-/** KI-Texte mit 🤖 kennzeichnen */
-const withBot = (t: string) => (t.trim().endsWith('🤖') ? t.trim() : `${t.trim()} 🤖`);
 
 type Tab = 'write' | 'overview' | 'auto';
 type Busy = '' | 'summary' | 'suggest' | 'toggle' | 'compose' | 'send' | 'dictate' | 'listen';
@@ -94,7 +92,7 @@ function WriteTab({ chat, replyTo, busy, run, voiceOk, dictateOk, openSettings, 
     // War die Tastatur offen, bleibt sie offen: Fokus noch im selben Tipp ins normale Eingabefeld legen
     if (document.activeElement?.matches('textarea, input')) document.querySelector<HTMLTextAreaElement>('.composer-wrap textarea')?.focus();
     setDraft(null); setTask(''); onDone();
-    (d.mode === 'voice' ? api.ai.voice(chat.id, d.text, r) : api.send(chat.id, withBot(d.text), r)).catch((e: any) => onError(e.message));
+    (d.mode === 'voice' ? api.ai.voice(chat.id, d.text, r) : api.send(chat.id, d.text, r)).catch((e: any) => onError(e.message));
   };
   const listen = () => draft && run('listen', async () => {
     const { audio, mime } = await api.ai.preview(chat.id, draft.text);
@@ -194,7 +192,7 @@ function OverviewTab({ chat, busy, run, onUse }: { chat: Chat; busy: Busy; run: 
       {summary && <div className="ai-text ai-card">{summary}</div>}
       {suggestions.length > 0 && (
         <div className="ai-suggestions">
-          {suggestions.map((s, i) => <button key={i} className="ai-chip" onClick={() => onUse(withBot(s))} title={T('Ins Eingabefeld übernehmen')}>{s}</button>)}
+          {suggestions.map((s, i) => <button key={i} className="ai-chip" onClick={() => onUse(s)} title={T('Ins Eingabefeld übernehmen')}>{s}</button>)}
         </div>
       )}
     </div>
@@ -269,7 +267,6 @@ function AutoTab({ chat, onError }: { chat: Chat; onError: (t: string) => void }
           {T('Antworten')}
         </label>
         <span className="grow" />
-        <label className="ai-inline"><input type="checkbox" checked={a.mark} onChange={(e) => save({ mark: e.target.checked })} /> {T('mit 🤖 markieren')}</label>
       </div>
     </div>
   );
