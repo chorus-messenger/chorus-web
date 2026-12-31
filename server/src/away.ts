@@ -13,13 +13,15 @@ export interface AwaySettings {
   which: string; how: string;
   /** Gruppen: höchstens eine Antwort pro Gruppe */
   groups: boolean;
+  /** Verzögerung in Minuten: zufällig zwischen min und max (gleich = fest) */
+  delayMin: number; delayMax: number;
 }
 export interface AwayLog { chatId: string; title: string; text: string; ts: number }
 
-export const AWAY_DEFAULTS: AwaySettings = { on: false, from: null, until: null, windowH: 6, which: '', how: '', groups: true };
+export const AWAY_DEFAULTS: AwaySettings = { on: false, from: null, until: null, windowH: 6, which: '', how: '', groups: true, delayMin: 2, delayMax: 2 };
 const MAX_MSGS = 10;
-const DIRECT_DELAY = Number(process.env.AWAY_DELAY_MS ?? 120_000);
-const GROUP_DELAY = Number(process.env.AWAY_GROUP_DELAY_MS ?? 600_000);
+/** Nur für Tests: Minuten auf diese Millisekunden umrechnen */
+const MINUTE = Number(process.env.AWAY_MINUTE_MS ?? 60_000);
 
 export class AwayRunner {
   private timers = new Map<string, NodeJS.Timeout>();
@@ -51,7 +53,11 @@ export class AwayRunner {
       which: String(patch.which ?? cur.which).slice(0, 1000),
       how: String(patch.how ?? cur.how).slice(0, 1000),
       groups: patch.groups ?? cur.groups,
+      delayMin: 0, delayMax: 0,
     };
+    const mins = (v: unknown, d: number) => Math.max(0, Math.min(720, Math.round(Number(v ?? d)) || 0));
+    const a = mins(patch.delayMin, cur.delayMin), b = mins(patch.delayMax, cur.delayMax);
+    next.delayMin = Math.min(a, b); next.delayMax = Math.max(a, b);
     // Neu eingeschaltet = neuer Zeitraum: jeder Chat darf wieder eine Antwort bekommen
     if (patch.reset || (next.on && !cur.on)) { this.hub.store.setSetting('awayReplied', {}); this.hub.store.setSetting('awayLog', []); }
     if (!next.on) { for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
@@ -72,10 +78,11 @@ export class AwayRunner {
     if (chat.autopilot?.on) return this.skip(chat, 'eigener Autobot ist an');
     if (this.replied[this.key(chat)]) return this.skip(chat, 'schon beantwortet');
     if (msg.fromMe) return;
-    // In Gruppen läuft die Zeit ab dem ersten Gruß, im Einzelchat ab der letzten Nachricht
+    // In Gruppen läuft die Zeit ab der ersten Nachricht, im Einzelchat ab der letzten (mehrere Nachrichten = eine Antwort)
     if (chat.kind === 'group') { if (this.timers.has(chat.id)) return; }
     else clearTimeout(this.timers.get(chat.id));
-    this.timers.set(chat.id, setTimeout(() => void this.reply(chat.id), chat.kind === 'group' ? GROUP_DELAY : DIRECT_DELAY));
+    const min = s.delayMin + Math.random() * (s.delayMax - s.delayMin);
+    this.timers.set(chat.id, setTimeout(() => void this.reply(chat.id), Math.round(min * MINUTE)));
   }
 
   private async reply(chatId: string) {
