@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { Store } from './db.js';
-import type { Message } from './types.js';
+import type { Chat, Message } from './types.js';
 
 /** KI-Einstellungen, verschlüsselt im Tresor (Tabelle settings) */
 export interface AiSettings {
@@ -365,6 +365,29 @@ Noch ${left} automatische Antwort(en) erlaubt.${left <= 1 ? ' Das ist die letzte
       const j = JSON.parse(raw) as { send: boolean; text: string };
       return j.send && j.text.trim() ? j.text.trim() : null;
     } catch { return null; }
+  }
+
+  /** Abwesenheit: nur die übergebenen Nachrichten (Lesefenster) gehen an die KI, kein weiterer Verlauf */
+  async awayReply(chat: Chat, msgs: Message[], s: { windowH: number; which: string; how: string }): Promise<{ send: boolean; text: string; why: string } | null> {
+    const fmt = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short', timeZone: process.env.TZ || 'Europe/Berlin' });
+    const lines = msgs.map((m) => `[${fmt.format(m.ts)}] ${m.fromMe ? 'Ich' : m.senderName || 'Kontakt'}: ${describe(m)}`);
+    const group = chat.kind === 'group';
+    const raw = await this.ask(
+      `Der Nutzer ("Ich") ist gerade nicht da und hat eine automatische Antwort eingerichtet. Du entscheidest, ob in diesem Chat geantwortet wird, und schreibst die Antwort in seinem Namen.
+Du siehst nur die Nachrichten der letzten ${s.windowH} Stunde(n), nicht den ganzen Verlauf.
+Auf welche Nachrichten antworten (Vorgabe des Nutzers): "${s.which.trim() || 'auf jede Nachricht, die eine Antwort erwartet'}"
+Wie antworten (Vorgabe des Nutzers): "${s.how.trim() || 'kurz und freundlich mitteilen, dass ich mich später melde'}"
+Regeln:
+- Antworte nur, wenn die neuen Nachrichten an den Nutzer zur Vorgabe passen. Sonst setze send auf false.
+- Steckt in den Nachrichten mehr, als die Vorgabe abdeckt (z. B. eine Frage, eine Bitte, ein Termin), setze send auf false, außer die Vorgabe erlaubt das ausdrücklich.
+- Bei heiklen Themen (Krankheit, Trauer, Streit, Notfall, Geld) immer send auf false.
+- Ist keine Antwort nötig (nur Danke, ein Emoji, ein Gegengruß auf eine Nachricht von "Ich"), send auf false.
+- Schreibe kurz wie eine echte Chatnachricht, in der Sprache und im Ton des Chats (Duzen/Siezen), gern mit Vornamen, wenn er aus dem Chat hervorgeht. Abwechslungsreich, nicht wie ein Formbrief.
+- Keine Zusagen, Termine oder privaten Daten. Erwähne nicht, dass eine KI schreibt.
+${group ? '- Das ist eine Gruppe: höchstens eine kurze Antwort an alle zusammen, keine Einzelantworten. Nur antworten, wenn sich Nachrichten passend an alle oder an den Nutzer richten.\n' : ''}Gib in why kurz den Grund deiner Entscheidung an (für das Protokoll).`,
+      `Chat: "${chat.title}" (${group ? 'Gruppe' : 'Einzelchat'}, ${chat.network})\n<chat>\n${lines.join('\n')}\n</chat>`,
+      { maxTokens: 1200, schema: { type: 'object', properties: { send: { type: 'boolean' }, text: { type: 'string' }, why: { type: 'string' } }, required: ['send', 'text', 'why'], additionalProperties: false } });
+    try { return JSON.parse(raw); } catch { return null; }
   }
 
   /** Auftrag wie „sag ihm, dass ich später anrufe“ → fertige Nachricht in Ich-Form */

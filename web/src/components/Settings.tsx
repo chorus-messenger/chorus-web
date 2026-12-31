@@ -1,3 +1,4 @@
+import { AwaySection } from './AwaySettings';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EmailConfig } from '../api';
 import { clearSnapshot } from '../snapshot';
@@ -31,10 +32,10 @@ const STATE_TEXT: Record<Account['status']['state'], string> = {
   connected: T('Verbunden'), connecting: T('Verbinde …'), disconnected: T('Getrennt'), need_input: T('Anmeldung offen'), qr: T('QR-Code scannen'), error: T('Fehler'),
 };
 
-type Page = 'me' | 'konten' | 'nav' | 'lang' | 'ai' | 'push' | 'watch' | 'look' | 'gif' | 'security' | 'labs' | 'profiles' | 'server' | 'about' | `acc:${string}` | `conn:${ConnKind}`;
+type Page = 'me' | 'konten' | 'nav' | 'lang' | 'ai' | 'away' | 'push' | 'watch' | 'look' | 'gif' | 'security' | 'labs' | 'profiles' | 'server' | 'about' | `acc:${string}` | `conn:${ConnKind}`;
 
 const TITLES: Record<string, string> = {
-  me: T('Mein Profil'), konten: T('Konten & Dienste'), lang: T('Sprache'), ai: T('KI-Assistent'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Aussehen'), nav: T('Seitenleiste & Tableiste'), gif: T('GIFs'),
+  me: T('Mein Profil'), konten: T('Konten & Dienste'), lang: T('Sprache'), ai: T('KI-Assistent'), away: T('Abwesenheit'), push: T('Benachrichtigungen'), watch: T('Garmin-Uhr'), look: T('Aussehen'), nav: T('Seitenleiste & Tableiste'), gif: T('GIFs'),
   security: T('Sicherheit & Daten'), labs: T('Labor'), profiles: T('Profile'), server: T('Server'), about: T('Über Chorus'),
 };
 
@@ -70,6 +71,7 @@ function navGroups(admin: boolean): { title: string; items: NavItem[] }[] {
       { id: 'lang', title: T('Sprache'), icon: 'globe', color: '#4f46e5' },
       { id: 'push', title: T('Benachrichtigungen'), icon: 'bell', color: '#e5484d' },
       { id: 'ai', title: T('KI-Assistent'), icon: 'sparkle', color: '#9333ea' },
+      { id: 'away', title: T('Abwesenheit'), icon: 'timer', color: '#7c3aed' },
       { id: 'security', title: T('Sicherheit & Daten'), icon: 'shield', color: '#475569' },
       { id: 'labs', title: T('Labor'), icon: 'settings', color: '#d68a00' },
     ] as NavItem[] },
@@ -91,6 +93,7 @@ const SUBTITLES: Partial<Record<string, string>> = {
   lang: T('Sprache der Oberfläche.'),
   push: T('Mitteilungen auf diesem Gerät.'),
   ai: T('Zusammenfassungen, Antwortvorschläge, Transkription.'),
+  away: T('Die KI antwortet automatisch, z. B. auf Neujahrsgrüße oder im Urlaub.'),
   security: T('Face ID, Zwei-Faktor, Passwort und Sicherung.'),
   labs: T('Funktionen ein- und ausblenden.'),
   profiles: T('Wer Chorus auf diesem Server benutzt.'),
@@ -182,6 +185,7 @@ export function Settings({ server, accounts, page: rawPage, wide, onGo, onBack, 
       case 'labs': return <LabsPage />;
       case 'me': return <div className="ios-card pad"><MyProfile server={server} onChanged={onProfileChanged} /></div>;
       case 'ai': return <AiSettingsSection />;
+      case 'away': return <AwaySection />;
       case 'push': return <div className="ios-card pad"><PushSection /></div>;
       case 'watch': return <WatchSection />;
       case 'nav': return <NavLayoutPage nets={[...new Set(accounts.map((a) => a.network))]} />;
